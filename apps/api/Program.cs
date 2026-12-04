@@ -39,7 +39,7 @@ app.MapGet("/api/portfolios", async (
             p.UpdatedAt))
         .ToListAsync(cancellationToken);
 
-    return TypedResults.Ok(portfolios);
+    return TypedResults.Ok(portfolios); // 201
 })
 .WithName("GetPortfolios");
 
@@ -74,25 +74,68 @@ app.MapGet("/api/health", () =>
 .WithName("GetHealth");
 
 app.MapGet("/api/portfolios/{id:guid}", 
-        async Task<Results<Ok<PortfolioDto>, NotFound>> (
-            Guid id,
-            PoridaDbContext db,
-            CancellationToken cancellationToken) =>
-{
-    var selectedPortfolio = await db.Portfolios
-        .Where(p => p.Id == id)
-        .Select(p => new PortfolioDto(
-            p.Id,
-            p.Name,
-            p.CreatedAt,
-            p.UpdatedAt))
-        .SingleOrDefaultAsync(cancellationToken);
-    if (selectedPortfolio is null)
+    async Task<Results<Ok<PortfolioDto>, NotFound>> (
+        Guid id,
+        PoridaDbContext db,
+        CancellationToken cancellationToken) =>
     {
-        return TypedResults.NotFound();
-    }
-    return TypedResults.Ok(selectedPortfolio);
-})
+        var selectedPortfolio = await db.Portfolios
+            .Where(p => p.Id == id)
+            .Select(p => new PortfolioDto(
+                p.Id,
+                p.Name,
+                p.CreatedAt,
+                p.UpdatedAt))
+            .SingleOrDefaultAsync(cancellationToken);
+        if (selectedPortfolio is null)
+        {
+            return TypedResults.NotFound(); // 404
+        }
+        return TypedResults.Ok(selectedPortfolio); // 201
+    })
 .WithName("GetPortfolio");
+
+app.MapPatch("/api/portfolios/{id:guid}",
+    async Task<Results<Ok<PortfolioDto>, NotFound>> (
+        Guid id,
+        PoridaDbContext db,
+        CancellationToken cancellationToken,
+        RenamePortfolioRequest request) =>
+    {
+        // Look up portfolio
+        var portfolio = await db.Portfolios
+            .SingleOrDefaultAsync(p => p.Id == id, cancellationToken);
+        if (portfolio is null) return TypedResults.NotFound();
+        
+        portfolio.Name = request.Name.Trim();
+        portfolio.UpdatedAt = DateTimeOffset.UtcNow;
+        await db.SaveChangesAsync(cancellationToken);
+        
+        var response = new PortfolioDto(
+            portfolio.Id,
+            portfolio.Name,
+            portfolio.CreatedAt,
+            portfolio.UpdatedAt);
+
+        return TypedResults.Ok(response);
+    })
+.WithName("UpdatePortfolio");
+
+app.MapDelete("/api/portfolios/{id:guid}",
+    async Task<Results<NoContent, NotFound>> (
+        Guid id,
+        PoridaDbContext db,
+        CancellationToken cancellationToken) =>
+    {
+        var portfolio = await db.Portfolios
+            .SingleOrDefaultAsync(p => p.Id == id, cancellationToken);
+        if (portfolio is null) return TypedResults.NotFound(); // 404
+
+        db.Portfolios.Remove(portfolio);
+        await db.SaveChangesAsync(cancellationToken);
+
+        return TypedResults.NoContent(); // 204
+    })
+.WithName("DeletePortfolio");
 
 app.Run();

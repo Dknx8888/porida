@@ -64,7 +64,7 @@ export function PortfolioList({ sortOrder }: PortfolioListProps) {
                 <PortfolioCard
                     id={portfolio.id}
 	                key={portfolio.id}
-	                name={portfolio.name}
+                    name={portfolio.name}
 	            />
 	        ))}
         </div>

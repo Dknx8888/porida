@@ -28,7 +28,7 @@ export function CreatePortfolioForm({ onCreated }: CreatePortfolioFormProps) {
             <div className="w-full">
                 <TextField
                     isRequired
-                    name="name"
+                    name="portfolioName"
                     value={name}
                     onChange={(newName) => setName(newName)}
                 >
