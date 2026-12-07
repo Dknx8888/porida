@@ -1,18 +1,28 @@
 using Microsoft.EntityFrameworkCore;
 using Porida.Api.Features.Portfolios;
+using Porida.Api.Features.Holdings;
+using Porida.Api.Features.Securities;
 
 namespace Porida.Api.Data;
 
-public class PoridaDbContext : DbContext
+public class PoridaDbContext(DbContextOptions<PoridaDbContext> options) : DbContext(options)
 {
-    public PoridaDbContext(DbContextOptions<PoridaDbContext> options) : base(options) { }
-
     public DbSet<Portfolio> Portfolios => Set<Portfolio>();
+    public DbSet<Holding> Holdings => Set<Holding>();
+    public DbSet<Security> Securities => Set<Security>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
+    
+        // Tell EF Core what the database looks like
+        ConfigurePortfolio(modelBuilder);
+        ConfigureHolding(modelBuilder);
+        ConfigureSecurity(modelBuilder);
+    }
 
+    private void ConfigurePortfolio(ModelBuilder modelBuilder)
+    {
         var portfolio = modelBuilder.Entity<Portfolio>();
 
         portfolio.ToTable("portfolio", "public");
@@ -39,5 +49,82 @@ public class PoridaDbContext : DbContext
             .HasColumnName("updated_at")
             .HasColumnType("timestamp with time zone")
             .HasDefaultValueSql("CURRENT_TIMESTAMP");
+    }
+
+    private void ConfigureHolding(ModelBuilder modelBuilder)
+    {
+        var holding = modelBuilder.Entity<Holding>();
+        
+        holding.ToTable("holding", "public");
+        
+        holding.HasKey(p => p.Id)
+            .HasName("pk_holding");
+        
+        holding.Property(p => p.Id)
+            .HasColumnName("id")
+            .HasColumnType("uuid")
+            .HasDefaultValueSql("gen_random_uuid()");
+
+        holding.Property(p => p.PortfolioId)
+            .HasColumnName("portfolio_id")
+            .HasColumnType("uuid")
+            .IsRequired();
+        
+        holding.HasOne<Portfolio>() // Belongs to one portfolio
+            .WithMany() // The portfolio can have many holdings
+            .HasForeignKey(h => h.PortfolioId);
+
+        holding.Property(p => p.SecurityId)
+            .HasColumnName("security_id")
+            .HasColumnType("uuid")
+            .IsRequired();
+
+        holding.HasOne<Security>()
+            .WithMany()
+            .HasForeignKey(h => h.SecurityId)
+            .OnDelete(DeleteBehavior.NoAction);
+        
+        holding.Property(p => p.Shares)
+            .HasColumnName("shares")
+            .HasColumnType("numeric(20,8)")
+            .IsRequired();
+    }
+
+    private void ConfigureSecurity(ModelBuilder modelBuilder)
+    {
+        var security = modelBuilder.Entity<Security>();
+        
+        security.ToTable("security", "public");
+        
+        security.HasKey(p => p.Id)
+            .HasName("pk_security");
+        
+        security.Property(p => p.Id)
+            .HasColumnName("id")
+            .HasColumnType("uuid")
+            .HasDefaultValueSql("gen_random_uuid()");
+        
+        security.Property(p => p.Ticker)
+            .HasColumnName("ticker")
+            .HasColumnType("text")
+            .IsRequired();
+        
+        security.Property(p => p.Name)
+            .HasColumnName("name")
+            .HasColumnType("text")
+            .IsRequired();
+
+        security.Property(p => p.Sector)
+            .HasColumnName("sector")
+            .HasColumnType("text");
+        
+        security.Property(p => p.Currency)
+            .HasColumnName("currency")
+            .HasColumnType("text")
+            .IsRequired();
+        
+        security.Property(p => p.IsEtf)
+            .HasColumnName("is_etf")
+            .HasColumnType("boolean");
     }
 }

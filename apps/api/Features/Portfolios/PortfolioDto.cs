@@ -4,4 +4,5 @@ public record PortfolioDto(
     Guid Id,
     string Name,
     DateTimeOffset CreatedAt,
-    DateTimeOffset UpdatedAt);
+    DateTimeOffset UpdatedAt
+);

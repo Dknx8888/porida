@@ -117,7 +117,7 @@ ALTER TABLE ONLY public.portfolio
 --
 
 ALTER TABLE ONLY public.security
-    ADD CONSTRAINT pk_securit PRIMARY KEY (id);
+    ADD CONSTRAINT pk_security PRIMARY KEY (id);
 
 
 --

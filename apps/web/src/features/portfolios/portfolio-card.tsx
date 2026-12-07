@@ -28,7 +28,7 @@ export function PortfolioCard({ id, name }: PortfolioCardProps) {
                 rounded-[inherit] outline-none
                 focus-visible:ring-2 focus-visible:ring-accent"
             />}
-            <Card.Header className='flex-row justify-between items-center'>
+            <Card.Header className='flex-row justify-between items-center gap-2'>
 
                 {isRenaming ? (
                     <Form
@@ -72,7 +72,7 @@ export function PortfolioCard({ id, name }: PortfolioCardProps) {
                 )}
 
                 <Dropdown>
-                    <Button isIconOnly variant='ghost' aria-label='Portfolio Options' className="z-20">
+                    <Button isIconOnly variant='ghost' aria-label='Portfolio Options' className="z-20 shrink-0">
                         <Ellipsis />
                     </Button>
                     <Dropdown.Popover>

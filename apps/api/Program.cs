@@ -1,6 +1,8 @@
 using Microsoft.AspNetCore.Http.HttpResults;
 using Porida.Api.Features.Health;
 using Porida.Api.Features.Portfolios;
+using Porida.Api.Features.Holdings;
+using Porida.Api.Features.Securities;
 using Microsoft.EntityFrameworkCore;
 using Porida.Api.Data;
 
@@ -25,6 +27,12 @@ if (app.Environment.IsDevelopment())
     app.MapOpenApi();
 }
 
+// Health check endpoint
+app.MapGet("/api/health", () =>
+        TypedResults.Ok(new HealthDto("ok")))
+    .WithName("GetHealth");
+
+/////////////////////////////// PORTFOLIOS ///////////////////////////////
 // “When a GET request arrives at /api/portfolios (this is the endpoint), run this handler.”
 app.MapGet("/api/portfolios", async (
     PoridaDbContext db,
@@ -67,11 +75,6 @@ app.MapPost("/api/portfolios", async (
         value: response);
 })
 .WithName("CreatePortfolio");
-
-// Health check endpoint
-app.MapGet("/api/health", () =>
-    TypedResults.Ok(new HealthDto("ok")))
-.WithName("GetHealth");
 
 app.MapGet("/api/portfolios/{id:guid}", 
     async Task<Results<Ok<PortfolioDto>, NotFound>> (
@@ -137,5 +140,35 @@ app.MapDelete("/api/portfolios/{id:guid}",
         return TypedResults.NoContent(); // 204
     })
 .WithName("DeletePortfolio");
+
+/////////////////////////////// HOLDINGS ///////////////////////////////
+app.MapGet("/api/portfolios/{id:guid}/holdings", 
+    async Task<Results<Ok<List<HoldingDto>>, NotFound>> (
+        Guid id,
+        PoridaDbContext db,
+        CancellationToken cancellationToken) =>
+    {
+        var portfolioExists = await db.Portfolios
+            .AnyAsync(p => p.Id == id, cancellationToken);
+        if (!portfolioExists) return TypedResults.NotFound();
+
+        // Join/match the matching security to get its ticker and name
+        var holdings = await db.Holdings
+            .Where(h => h.PortfolioId == id)
+            .Join(
+                db.Securities,
+                holding => holding.SecurityId,
+                security => security.Id, // Matches holding.SecurityId == security.Id
+                (holding, security) => new HoldingDto(
+                    holding.Id,
+                    holding.Shares,
+                    new SecurityDto(security.Ticker, security.Name)
+                )
+            )
+            .ToListAsync(cancellationToken);
+
+        return TypedResults.Ok(holdings);
+    })
+.WithName("GetHoldings");
 
 app.Run();
