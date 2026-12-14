@@ -4,6 +4,18 @@ PoRiDa is a web app for tracking stock portfolios and understanding their value 
 
 **Status:** PoRiDa is still in development. The updates may feel slow because I started this project to learn portfolio analytics by building the calculations and the dashboard myself, as well as learning more about the tech stack. Right now, portfolio tracking and valuation work locally, and risk metrics and a hosted demo are planned.
 
+Portfolio Details:
+
+![PoRiDa portfolio details showing portfolio value, price coverage, and holdings](assets/Portfolio_Details.png)
+
+Portfolio Homepage:
+
+![PoRiDa homepage showing three demo portfolios](assets/Portfolio_Dashboard.png)
+
+*The amounts and 30-day changes on the homepage cards are placeholders.*
+
+</details>
+
 ## What's working
 
 - Create, rename, and delete portfolios.
