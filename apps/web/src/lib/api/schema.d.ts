@@ -123,6 +123,11 @@ export interface components {
             security: components["schemas"]["SecurityDto"];
             latestPrice?: null | components["schemas"]["LatestPriceDto"];
         };
+        LargestPositionDto: {
+            ticker: string;
+            /** Format: double */
+            weight: number | string;
+        };
         LatestPriceDto: {
             /** Format: date */
             date: string;
@@ -145,6 +150,7 @@ export interface components {
             pricedHoldingsCount: number | string;
             /** Format: int32 */
             holdingsCount: number | string;
+            largestPosition: null | components["schemas"]["LargestPositionDto"];
         };
         RenamePortfolioRequest: {
             name: string;

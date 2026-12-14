@@ -294,10 +294,14 @@ app.MapGet("api/portfolios/{id:guid}/summary",
 
         var holdings = await db.Holdings
             .Where(h => h.PortfolioId == id)
-            .Select( h =>
-                new 
+            .Join(
+                db.Securities,
+                h => h.SecurityId,
+                s => s.Id,
+                (h, s) => new 
                 {
-                    h.Shares, 
+                    h.Shares,
+                    s.Ticker,
                     LatestClose = db.DailyPrices
                         .Where(dp => dp.SecurityId == h.SecurityId)
                         .OrderByDescending(dp => dp.Date)
@@ -307,6 +311,7 @@ app.MapGet("api/portfolios/{id:guid}/summary",
             )
             .ToListAsync(cancellationToken);
 
+        // Portfolio value
         var holdingsCount = holdings.Count;
         var holdingsWithPrice = 
             holdings.Where(h => h.LatestClose is not null).ToList();
@@ -314,10 +319,29 @@ app.MapGet("api/portfolios/{id:guid}/summary",
         var portfolioValue = 
             pricedHoldingsCount == 0 ? null : holdingsWithPrice.Sum(h => h.Shares * h.LatestClose);
         
+        // Largest pos
+        // A missing price can change both the largest position and the portfolio total.
+        var largestHolding = 
+            pricedHoldingsCount < holdingsCount || holdingsCount == 0 ? null : 
+            holdings.MaxBy(h => h.LatestClose * h.Shares);
+
+        LargestPositionDto? largestPosition = null;
+
+        if (largestHolding?.LatestClose is { } close &&
+            portfolioValue is { } total and > 0)
+        {
+            var largestHoldingWeight = close * largestHolding.Shares / total;
+            largestPosition = new LargestPositionDto(
+                largestHolding.Ticker,
+                largestHoldingWeight
+            );
+        }
+        
         var response = new PortfolioSummaryDto(
             portfolioValue,
             pricedHoldingsCount,
-            holdingsCount
+            holdingsCount,
+            largestPosition
         );
         
         return TypedResults.Ok(response);
