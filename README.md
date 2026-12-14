@@ -1,0 +1,24 @@
+# PoRiDa (Portfolio Risk Dashboard)
+
+PoRiDa is a web app for tracking stock portfolios and understanding their value and risk.
+
+**Status:** PoRiDa is still in development. The updates may feel slow because I started this project to learn portfolio analytics by building the calculations and the dashboard myself, as well as learning more about the tech stack. Right now, portfolio tracking and valuation work locally, and risk metrics and a hosted demo are planned.
+
+## What's working
+
+- Create, rename, and delete portfolios.
+- Add and remove holdings, and edit share counts.
+- View each holding’s latest stored closing price and market value.
+- See the total value of priced holdings and how many holdings have price data.
+
+## What’s next
+
+- Calculate 30-day return and annualized volatility.
+- Show how much of a portfolio’s value is concentrated in its largest holding.
+- Publish a live demo with sample portfolios.
+
+## How to run locally
+
+Follow the [development setup guide](docs/setup.md).
+
+**Stack:** Next.js, React, TypeScript, HeroUI, ASP.NET Core, Entity Framework Core, and PostgreSQL.

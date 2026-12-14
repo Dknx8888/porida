@@ -8,10 +8,12 @@ app. Bun manages the web workspace and launches root development commands.
 
 Run **porida-setup.sh** from Bash. It detects the operating system.
 
+**Development note**: I used AI assistance to make the setup script adaptable to other operating systems.
+
 | Platform | Supported releases | Package installation |
 | --- | --- | --- |
 | Ubuntu | 22.04, 24.04, 26.04; x64/arm64 | APT; Canonical .NET backports on 22.04; PGDG if PostgreSQL 18 is unavailable |
-| Ultramarine | 43, 44; x64/arm64 | DNF and native Fedora packages |
+| Ultramarine (the one I am using) | 43, 44; x64/arm64 | DNF and native Fedora packages |
 | Windows | x64, using Git Bash | Embedded Windows PowerShell; WinGet and the official Bun installer |
 
 Linux full setup requires sudo, systemd, and a Bash or Zsh login shell.
