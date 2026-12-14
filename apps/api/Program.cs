@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Porida.Api.Features.Health;
 using Porida.Api.Features.Portfolios;
@@ -162,7 +163,12 @@ app.MapGet("/api/portfolios/{id:guid}/holdings",
                 (holding, security) => new HoldingDto(
                     holding.Id,
                     holding.Shares,
-                    new SecurityDto(security.Ticker, security.Name)
+                    new SecurityDto(security.Ticker, security.Name),
+                    db.DailyPrices
+                        .Where(dp => dp.SecurityId == security.Id)
+                        .OrderByDescending(dp => dp.Date)
+                        .Select(dp => new LatestPriceDto(dp.Date, dp.Close))
+                        .FirstOrDefault()
                 )
             )
             .ToListAsync(cancellationToken);
@@ -170,5 +176,152 @@ app.MapGet("/api/portfolios/{id:guid}/holdings",
         return TypedResults.Ok(holdings);
     })
 .WithName("GetHoldings");
+
+app.MapPost("/api/portfolios/{id:guid}/holdings", 
+    async Task<
+            Results<Created<HoldingDto>, 
+            BadRequest<string>,
+            Conflict<string>,
+            NotFound>> (
+        Guid id,
+        CreateHoldingRequest request, 
+        PoridaDbContext db,
+        CancellationToken cancellationToken) =>
+    {
+        if (request.Shares <= 0) return TypedResults.BadRequest("Shares must be higher than 0.");
+        
+        var portfolioExists = await db.Portfolios
+            .AnyAsync(p => p.Id == id, cancellationToken);
+        if (!portfolioExists) return TypedResults.NotFound();
+        
+        // Get ticker from the request then look it up in the securities
+        var ticker = request.Ticker.Trim().ToUpperInvariant();
+        var security = await db.Securities
+            .SingleOrDefaultAsync(s => s.Ticker == ticker, cancellationToken);
+        if (security is null) return TypedResults.NotFound();
+        
+        // One holding with the same security per portfolio
+        var securityAlreadyExists = await db.Holdings
+            .AnyAsync(h => h.SecurityId == security.Id && h.PortfolioId == id, cancellationToken);
+        if (securityAlreadyExists) return TypedResults.Conflict("The portfolio already has this holding");
+
+        // Adds the holding to the database
+        var holding = new Holding
+        {
+            PortfolioId = id,
+            SecurityId = security.Id,
+            Shares = request.Shares
+        };
+        
+        db.Holdings.Add(holding);
+        await db.SaveChangesAsync(cancellationToken);
+
+        // Sends the holding to the front-end
+        var response = new HoldingDto(
+            holding.Id,
+            holding.Shares,
+            new SecurityDto(
+                security.Ticker,
+                security.Name)
+        );
+
+        return TypedResults.Created(
+            uri: (string?)null,
+            value: response);
+    })
+.WithName("CreateHolding");
+
+
+app.MapPatch("/api/portfolios/{id:guid}/holdings/{holdingId:guid}",
+    async Task<
+            Results<NoContent, 
+            BadRequest<string>,
+            NotFound>> (
+        Guid id,
+        Guid holdingId,
+        PoridaDbContext db,
+        CancellationToken cancellationToken,
+        UpdateHoldingSharesRequest request) =>
+    {
+        if (request.Shares <= 0) return TypedResults.BadRequest("Shares must be higher than 0.");
+        
+        // Look up holding
+        var holding = await db.Holdings
+            .SingleOrDefaultAsync(
+                h => h.Id == holdingId && h.PortfolioId == id,
+                cancellationToken
+            );
+        if (holding is null) return TypedResults.NotFound();
+        
+        holding.Shares = request.Shares;
+        await db.SaveChangesAsync(cancellationToken);
+        
+        return TypedResults.NoContent(); // 204
+    })
+.WithName("UpdateHoldingShares");
+
+app.MapDelete("/api/portfolios/{id:guid}/holdings/{holdingId:guid}",
+    async Task<Results<NoContent, NotFound>> (
+        Guid id,
+        Guid holdingId,
+        PoridaDbContext db,
+        CancellationToken cancellationToken) =>
+    {
+        var holding = await db.Holdings
+            .SingleOrDefaultAsync(
+                h => h.Id == holdingId && h.PortfolioId == id,
+                cancellationToken
+            );
+        if (holding is null) return TypedResults.NotFound();
+
+        db.Holdings.Remove(holding);
+        await db.SaveChangesAsync(cancellationToken);
+
+        return TypedResults.NoContent();
+    })
+.WithName("DeleteHolding");
+
+/////////////////////////////// SUMMARY ///////////////////////////////
+app.MapGet("api/portfolios/{id:guid}/summary",
+    async Task<Results<Ok<PortfolioSummaryDto>, NotFound>> (
+        Guid id,
+        PoridaDbContext db,
+        CancellationToken cancellationToken) =>
+    {
+        var portfolio = await db.Portfolios
+            .SingleOrDefaultAsync(p => p.Id == id, cancellationToken);
+        if (portfolio is null) return TypedResults.NotFound();
+
+        var holdings = await db.Holdings
+            .Where(h => h.PortfolioId == id)
+            .Select( h =>
+                new 
+                {
+                    h.Shares, 
+                    LatestClose = db.DailyPrices
+                        .Where(dp => dp.SecurityId == h.SecurityId)
+                        .OrderByDescending(dp => dp.Date)
+                        .Select(dp => (decimal?)dp.Close)
+                        .FirstOrDefault()
+                }
+            )
+            .ToListAsync(cancellationToken);
+
+        var holdingsCount = holdings.Count;
+        var holdingsWithPrice = 
+            holdings.Where(h => h.LatestClose is not null).ToList();
+        var pricedHoldingsCount = holdingsWithPrice.Count;
+        var portfolioValue = 
+            pricedHoldingsCount == 0 ? null : holdingsWithPrice.Sum(h => h.Shares * h.LatestClose);
+        
+        var response = new PortfolioSummaryDto(
+            portfolioValue,
+            pricedHoldingsCount,
+            holdingsCount
+        );
+        
+        return TypedResults.Ok(response);
+    })
+.WithName("GetPortfolioSummary");
 
 app.Run();

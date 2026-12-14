@@ -50,8 +50,8 @@ export function usePortfolio(id: string) {
     })
 }
 
-async function getHoldings(id: string) {
-    const result = await api.GET("/api/portfolios/{id}/holdings", {
+async function getPortfolioSummary(id: string) {
+    const result = await api.GET("/api/portfolios/{id}/summary", {
         params: {
             path: {id}
         }
@@ -60,15 +60,15 @@ async function getHoldings(id: string) {
     if (result.response.status === 404) { return null; }
 
     if (!result.response.ok || !result.data) {
-        throw new Error("Cannot get holdings.")
+        throw new Error("Cannot get portfolio value.")
     }
 
     return result.data;
 }
 
-export function useHoldings(id: string) {
+export function usePortfolioSummary(id: string) {
     return useQuery({
-        queryKey: ['portfolios', id, 'holdings'],
-        queryFn: () => getHoldings(id)
+        queryKey: ['portfolios', id, 'summary'],
+        queryFn: () => getPortfolioSummary(id)
     })
 }

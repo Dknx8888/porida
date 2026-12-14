@@ -165,4 +165,3 @@ ALTER TABLE ONLY public.holding
 --
 
 \unrestrict AtWweLLC9aWCcUAbQHpueagDgNzwowPPawIdmT7qdi6xqBv1c7HpMGxdWI3J2al
-

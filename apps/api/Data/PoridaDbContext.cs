@@ -10,6 +10,7 @@ public class PoridaDbContext(DbContextOptions<PoridaDbContext> options) : DbCont
     public DbSet<Portfolio> Portfolios => Set<Portfolio>();
     public DbSet<Holding> Holdings => Set<Holding>();
     public DbSet<Security> Securities => Set<Security>();
+    public DbSet<DailyPrice> DailyPrices => Set<DailyPrice>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -19,6 +20,7 @@ public class PoridaDbContext(DbContextOptions<PoridaDbContext> options) : DbCont
         ConfigurePortfolio(modelBuilder);
         ConfigureHolding(modelBuilder);
         ConfigureSecurity(modelBuilder);
+        ConfigureDailyPrice(modelBuilder);
     }
 
     private void ConfigurePortfolio(ModelBuilder modelBuilder)
@@ -126,5 +128,39 @@ public class PoridaDbContext(DbContextOptions<PoridaDbContext> options) : DbCont
         security.Property(p => p.IsEtf)
             .HasColumnName("is_etf")
             .HasColumnType("boolean");
+    }
+
+    private void ConfigureDailyPrice(ModelBuilder modelBuilder)
+    {
+        var dailyPrice = modelBuilder.Entity<DailyPrice>();
+        
+        dailyPrice.ToTable("daily_price", "public");
+        
+        dailyPrice.HasKey((dp) => new {dp.SecurityId, dp.Date})
+            .HasName("pk_daily_price");
+
+        dailyPrice.Property(dp => dp.SecurityId)
+            .HasColumnName("security_id")
+            .HasColumnType("uuid")
+            .IsRequired();
+
+        dailyPrice.Property(dp => dp.Date)
+            .HasColumnName("date")
+            .HasColumnType("date")
+            .IsRequired();
+        
+        dailyPrice.Property(dp => dp.Close)
+            .HasColumnName("close")
+            .HasColumnType("numeric(20,8)")
+            .IsRequired();
+        
+        dailyPrice.Property(dp => dp.AdjustedClose)
+            .HasColumnName("adjusted_close")
+            .HasColumnType("numeric(20,8)")
+            .IsRequired();
+
+        dailyPrice.HasOne<Security>()
+            .WithMany()
+            .HasForeignKey(dp => dp.SecurityId);
     }
 }

@@ -61,7 +61,7 @@ export function Header({ isSidebarExpanded, onToggleSidebar }: HeaderProps) {
                 </Button>
                 <NextLink href="/">
 	                <Typography weight='bold'>
-	                    Good {greeting}, name!
+	                    Good {greeting}, Shrek!
 	                </Typography>
                 </NextLink>
             </div>

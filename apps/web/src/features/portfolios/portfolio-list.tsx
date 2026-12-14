@@ -39,21 +39,10 @@ function comparePortfolios(
 export function PortfolioList({ sortOrder }: PortfolioListProps) {
     const { data, isPending, error } = usePortfolios()
 
-    if (isPending) {
-        return <p>Loading portfolios...</p>
-    }
-
-    if (error) {
-        return <p>Could not load portfolios.</p>
-    }
-
-    if (!data) {
-        return <p>Unable to fetch data. Please try again.</p>
-    }
-
-    if (data.length === 0) {
-        return <p>No portfolios yet.</p>
-    }
+    if (isPending) return <p>Loading portfolios...</p>
+    if (error) return <p>Could not load portfolios.</p>
+    if (!data) return <p>Unable to fetch data. Please try again.</p>
+    if (data.length === 0) return <p>No portfolios yet.</p>
 
     // Neg => put a first, pos => put b first
     const sortedPortfolios = [...data].sort((a, b) => comparePortfolios(a, b, sortOrder))

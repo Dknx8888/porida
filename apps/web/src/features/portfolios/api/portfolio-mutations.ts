@@ -15,29 +15,6 @@ async function createPortfolio(newName: string) {
     return result.data;
 }
 
-async function renamePortfolio({ id, newName }: { id: string; newName: string }) {
-    const result = await api.PATCH("/api/portfolios/{id}", {
-        params: { path: {id} },
-        body: { name: newName }
-    })
-
-    if (!result.response.ok || !result.data) {
-        throw new Error("Cannot rename the portfolio.")
-    }
-    
-    return result.data;
-}
-
-async function deletePortfolio(id: string) {
-    const result = await api.DELETE("/api/portfolios/{id}", {
-        params: { path: {id} }
-    })
-
-    if (!result.response.ok) {
-        throw new Error("Cannot delete the portfolio.")
-    }
-}
-
 export function useCreatePortfolio() {
     // This retrieves the existing cache used by the homepage and sidebar
     const queryClient = useQueryClient();
@@ -53,6 +30,19 @@ export function useCreatePortfolio() {
             })
         }
     });
+}
+
+async function renamePortfolio({ id, newName }: { id: string; newName: string }) {
+    const result = await api.PATCH("/api/portfolios/{id}", {
+        params: { path: {id} },
+        body: { name: newName }
+    })
+
+    if (!result.response.ok || !result.data) {
+        throw new Error("Cannot rename the portfolio.")
+    }
+    
+    return result.data;
 }
 
 export function useRenamePortfolio() {
@@ -72,6 +62,16 @@ export function useRenamePortfolio() {
             })
         }
     })
+}
+
+async function deletePortfolio(id: string) {
+    const result = await api.DELETE("/api/portfolios/{id}", {
+        params: { path: {id} }
+    })
+
+    if (!result.response.ok) {
+        throw new Error("Cannot delete the portfolio.")
+    }
 }
 
 export function useDeletePortfolio() {
@@ -95,3 +95,8 @@ export function useDeletePortfolio() {
         }
     });
 }
+
+
+
+
+

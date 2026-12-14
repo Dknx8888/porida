@@ -16,5 +16,11 @@ public record SecurityDto(
 public record HoldingDto(
     Guid Id,
     decimal Shares,
-    SecurityDto Security
+    SecurityDto Security,
+    LatestPriceDto? LatestPrice = null
+);
+
+public record LatestPriceDto(
+    DateOnly Date,
+    decimal Close
 );

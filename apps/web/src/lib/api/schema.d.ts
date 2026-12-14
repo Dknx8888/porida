@@ -61,6 +61,38 @@ export interface paths {
         };
         get: operations["GetHoldings"];
         put?: never;
+        post: operations["CreateHolding"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/portfolios/{id}/holdings/{holdingId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["DeleteHolding"];
+        options?: never;
+        head?: never;
+        patch: operations["UpdateHoldingShares"];
+        trace?: never;
+    };
+    "/api/portfolios/{id}/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["GetPortfolioSummary"];
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -72,6 +104,11 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        CreateHoldingRequest: {
+            ticker: string;
+            /** Format: double */
+            shares?: number | string;
+        };
         CreatePortfolioRequest: {
             name: string;
         };
@@ -84,6 +121,13 @@ export interface components {
             /** Format: double */
             shares: number | string;
             security: components["schemas"]["SecurityDto"];
+            latestPrice?: null | components["schemas"]["LatestPriceDto"];
+        };
+        LatestPriceDto: {
+            /** Format: date */
+            date: string;
+            /** Format: double */
+            close: number | string;
         };
         PortfolioDto: {
             /** Format: uuid */
@@ -94,12 +138,24 @@ export interface components {
             /** Format: date-time */
             updatedAt: string;
         };
+        PortfolioSummaryDto: {
+            /** Format: double */
+            portfolioValue: null | number | string;
+            /** Format: int32 */
+            pricedHoldingsCount: number | string;
+            /** Format: int32 */
+            holdingsCount: number | string;
+        };
         RenamePortfolioRequest: {
             name: string;
         };
         SecurityDto: {
             ticker: string;
             name: string;
+        };
+        UpdateHoldingSharesRequest: {
+            /** Format: double */
+            shares?: number | string;
         };
     };
     responses: never;
@@ -281,6 +337,155 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HoldingDto"][];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    CreateHolding: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateHoldingRequest"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HoldingDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": string;
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": string;
+                };
+            };
+        };
+    };
+    DeleteHolding: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                holdingId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    UpdateHoldingShares: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                holdingId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateHoldingSharesRequest"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": string;
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    GetPortfolioSummary: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PortfolioSummaryDto"];
                 };
             };
             /** @description Not Found */
