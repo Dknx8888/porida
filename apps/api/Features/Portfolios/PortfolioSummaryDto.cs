@@ -9,5 +9,8 @@ public record PortfolioSummaryDto(
     decimal? PortfolioValue,
     int PricedHoldingsCount,
     int HoldingsCount,
-    LargestPositionDto? LargestPosition
+    LargestPositionDto? LargestPosition,
+    decimal? ThirtyDayReturn,
+    decimal? ThirtyDayStartValue,
+    decimal? ThirtyDayEndValue
 );

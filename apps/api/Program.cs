@@ -301,6 +301,7 @@ app.MapGet("api/portfolios/{id:guid}/summary",
                 (h, s) => new 
                 {
                     h.Shares,
+                    h.SecurityId,
                     s.Ticker,
                     LatestClose = db.DailyPrices
                         .Where(dp => dp.SecurityId == h.SecurityId)
@@ -310,7 +311,7 @@ app.MapGet("api/portfolios/{id:guid}/summary",
                 }
             )
             .ToListAsync(cancellationToken);
-
+        
         // Portfolio value
         var holdingsCount = holdings.Count;
         var holdingsWithPrice = 
@@ -337,11 +338,69 @@ app.MapGet("api/portfolios/{id:guid}/summary",
             );
         }
         
+        // 30-day return
+        decimal? thirtyDayReturn = null;
+        decimal? thirtyDayStartValue = null;
+        decimal? thirtyDayEndValue = null;
+        
+        var securityIds = holdings.Select(h => h.SecurityId).Distinct().ToArray();
+        var securities = await db.DailyPrices
+            .Where(dp => securityIds.Contains(dp.SecurityId))
+            .Select(dp => new {dp.SecurityId, dp.Date, dp.AdjustedClose})
+            .ToListAsync(cancellationToken);
+
+        // `completePriceDays` has all of the portfolio's securities' closing price on a certain date.
+        var completePriceDays = securities
+            .GroupBy(dp => dp.Date)
+            // Keeps only dates where every security in the portfolio has a price.
+            .Where(group => group.Count() == securityIds.Length)
+            .OrderByDescending(group => group.Key)
+            .ToArray();
+
+        var endDay = completePriceDays.FirstOrDefault();
+        if (endDay is not null)
+        {
+            var cutOff = endDay.Key.AddDays(-30);
+            var earliestStartDate = cutOff.AddDays(-7);
+            var startDay = completePriceDays.FirstOrDefault(
+                d => d.Key <= cutOff && d.Key >= earliestStartDate);
+            if (startDay is not null)
+            {
+                var startValue = holdings
+                    .Join(
+                        startDay,
+                        holding => holding.SecurityId,
+                        price => price.SecurityId,
+                        (holding, price) => holding.Shares * price.AdjustedClose
+                    )
+                    .Sum();
+                
+                var endValue = holdings
+                    .Join(
+                        endDay,
+                        holding => holding.SecurityId,
+                        price => price.SecurityId,
+                        (holding, price) => holding.Shares * price.AdjustedClose
+                    )
+                    .Sum();
+
+                if (startValue > 0)
+                {
+                    thirtyDayReturn = (endValue - startValue) / startValue;
+                    thirtyDayStartValue = startValue;
+                    thirtyDayEndValue = endValue;
+                }
+            }
+        }
+        
         var response = new PortfolioSummaryDto(
             portfolioValue,
             pricedHoldingsCount,
             holdingsCount,
-            largestPosition
+            largestPosition,
+            thirtyDayReturn,
+            thirtyDayStartValue,
+            thirtyDayEndValue
         );
         
         return TypedResults.Ok(response);

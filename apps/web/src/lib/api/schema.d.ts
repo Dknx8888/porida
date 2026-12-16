@@ -151,6 +151,12 @@ export interface components {
             /** Format: int32 */
             holdingsCount: number | string;
             largestPosition: null | components["schemas"]["LargestPositionDto"];
+            /** Format: double */
+            thirtyDayReturn: null | number | string;
+            /** Format: double */
+            thirtyDayStartValue: null | number | string;
+            /** Format: double */
+            thirtyDayEndValue: null | number | string;
         };
         RenamePortfolioRequest: {
             name: string;
