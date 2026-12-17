@@ -10,6 +10,11 @@ const modeledValueFormatter = Intl.NumberFormat("en-US", {
     maximumFractionDigits: 2,
 });
 
+const percentFormatter = Intl.NumberFormat("en-US", {
+    style: "percent",
+    maximumFractionDigits: 1,
+});
+
 export function PortfolioKpis({ id }: { id: string }) {
     const { data, isPending, error } = usePortfolioSummary(id);
 
@@ -24,27 +29,28 @@ export function PortfolioKpis({ id }: { id: string }) {
             currency: "USD",
         }).format(Number(amount));
 
-    const { thirtyDayReturn, thirtyDayStartValue, thirtyDayEndValue } = data;
+    const thirtyDayReturn = data.thirtyDayReturn;
     const formattedThirtyDayReturn = thirtyDayReturn == null
         ? "-"
         : Intl.NumberFormat("en-US", {
             style: "percent",
             signDisplay: "exceptZero",
             maximumFractionDigits: 1,
-        }).format(Number(thirtyDayReturn));
-    const thirtyDayReturnNote = thirtyDayStartValue == null || thirtyDayEndValue == null
+        }).format(Number(thirtyDayReturn.rate));
+    const thirtyDayReturnNote = thirtyDayReturn == null
         ? "Not enough price history"
-        : `${modeledValueFormatter.format(Number(thirtyDayStartValue))} → ${modeledValueFormatter.format(Number(thirtyDayEndValue))}`;
+        : `${modeledValueFormatter.format(Number(thirtyDayReturn.startValue))} → ${modeledValueFormatter.format(Number(thirtyDayReturn.endValue))}`;
+
+    const annualizedVolatility = data.annualizedVolatility;
+    const formattedVolatility = annualizedVolatility == null
+        ? "-"
+        : percentFormatter.format(Number(annualizedVolatility));
 
     const largestPosWeight = data.largestPosition?.weight;
     const formattedWeight = largestPosWeight == null
         ? "-"
-        : Intl.NumberFormat("en-US", {
-            style: "percent",
-            maximumFractionDigits: 1
-        }).format(Number(largestPosWeight))
-        
-    
+        : percentFormatter.format(Number(largestPosWeight));
+
     return (
         <section aria-label="Portfolio metrics" className="@container">
             <div className="grid auto-rows-fr grid-cols-1 gap-4 @lg:grid-cols-2 @5xl:grid-cols-4">
@@ -59,7 +65,7 @@ export function PortfolioKpis({ id }: { id: string }) {
                     value={formattedThirtyDayReturn}
                     note={thirtyDayReturnNote}
                 />
-                <KpiCard label="Annualized Volatility" value="-" />
+                <KpiCard label="Annualized Volatility" value={formattedVolatility} />
                 <KpiCard
                     label="Largest Position Weight"
                     value={formattedWeight}

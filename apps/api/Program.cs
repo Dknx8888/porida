@@ -6,12 +6,12 @@ using Porida.Api.Features.Holdings;
 using Porida.Api.Features.Securities;
 using Microsoft.EntityFrameworkCore;
 using Porida.Api.Data;
+using Porida.Api.Features.TradingSessions;
 
 var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddOpenApi();
 builder.Services.AddValidation();
-
 
 var connectionString = builder.Configuration.GetConnectionString("Porida")
     ?? throw new InvalidOperationException(
@@ -19,6 +19,12 @@ var connectionString = builder.Configuration.GetConnectionString("Porida")
 
 builder.Services.AddDbContext<PoridaDbContext>(options =>
     options.UseNpgsql(connectionString));
+
+// Register Alcapa
+builder.Services.AddHttpClient<AlpacaCalendarClient>(client =>
+{
+    client.BaseAddress = new Uri("https://paper-api.alpaca.markets/");
+});
 
 var app = builder.Build();
 
@@ -339,9 +345,7 @@ app.MapGet("api/portfolios/{id:guid}/summary",
         }
         
         // 30-day return
-        decimal? thirtyDayReturn = null;
-        decimal? thirtyDayStartValue = null;
-        decimal? thirtyDayEndValue = null;
+        ThirtyDayReturnDto? thirtyDayReturn = null;
         
         var securityIds = holdings.Select(h => h.SecurityId).Distinct().ToArray();
         var securities = await db.DailyPrices
@@ -386,11 +390,85 @@ app.MapGet("api/portfolios/{id:guid}/summary",
 
                 if (startValue > 0)
                 {
-                    thirtyDayReturn = (endValue - startValue) / startValue;
-                    thirtyDayStartValue = startValue;
-                    thirtyDayEndValue = endValue;
+                    thirtyDayReturn = new ThirtyDayReturnDto(
+                        (endValue - startValue) / startValue,
+                        startValue,
+                        endValue
+                    );
                 }
             }
+        }
+        
+        // Annualized Volatility
+        const int requiredSessions = 31;
+        double? annualizedVolatility = null;
+        
+        var asOfDate = new DateOnly(2026, 12, 14);
+        var firstDate = new DateOnly(2026, 10, 30);
+
+        var marketClosures = new HashSet<DateOnly>
+        {
+            new(2026, 11, 26) // Thanksgiving
+        };
+
+        var tradingSessionDates = new List<DateOnly>();
+
+        for (var date = firstDate; date <= asOfDate; date = date.AddDays(1))
+        {
+            var isWeekend = date.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday;
+            if (!isWeekend && !marketClosures.Contains(date))
+            {
+                tradingSessionDates.Add(date);
+            }
+        }
+        
+        var expectedDates = tradingSessionDates
+            .Where(date => date <= asOfDate)
+            .OrderBy(date => date) // Sort by OLDEST first
+            .TakeLast(requiredSessions) // Takes the newest 31 sessions from the sorted list
+            .ToArray();
+
+        var completeDates = completePriceDays
+            .Select(day => day.Key)
+            .ToHashSet();
+
+        // Did the calendar give full 31 sessions && Can we value the portfolio on every one of those sessions
+        var hasCompleteWindow = expectedDates.Length == requiredSessions && expectedDates.All(completeDates.Contains);
+        
+        if (hasCompleteWindow)
+        {
+            var pricesByDate = completePriceDays.ToDictionary(day => day.Key);
+
+            var dailyPortfolioValues = expectedDates
+                .Select(date => new
+                {
+                    Date = date,
+                    Value = holdings.Join(
+                        pricesByDate[date],
+                        holding => holding.SecurityId,
+                        price => price.SecurityId,
+                        (holding, price) => holding.Shares * price.AdjustedClose
+                    ).Sum()
+                })
+                .ToArray();
+
+            // r_t = (V_t - V_(t-1))/V_(t-1)
+            var dailyReturns = dailyPortfolioValues
+                .Zip(
+                    dailyPortfolioValues.Skip(1),
+                    (prev, curr) => (curr.Value - prev.Value) / prev.Value
+                ).ToArray();
+            
+            var averageReturn =  dailyReturns.Average();
+
+            var sumOfSquaredDifferences = dailyReturns.Sum(dailyReturn =>
+            {
+                var difference = dailyReturn - averageReturn;
+                return difference * difference;
+            });
+            
+            var dailyReturnsStd = Math.Sqrt((double)(sumOfSquaredDifferences / (dailyReturns.Length - 1)));
+            annualizedVolatility = dailyReturnsStd * Math.Sqrt(252);
         }
         
         var response = new PortfolioSummaryDto(
@@ -399,12 +477,14 @@ app.MapGet("api/portfolios/{id:guid}/summary",
             holdingsCount,
             largestPosition,
             thirtyDayReturn,
-            thirtyDayStartValue,
-            thirtyDayEndValue
+            annualizedVolatility
         );
         
         return TypedResults.Ok(response);
     })
 .WithName("GetPortfolioSummary");
+
+/////////////////////////////// ALPACA CALENDAR ///////////////////////////////
+
 
 app.Run();

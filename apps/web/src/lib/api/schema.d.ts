@@ -151,12 +151,9 @@ export interface components {
             /** Format: int32 */
             holdingsCount: number | string;
             largestPosition: null | components["schemas"]["LargestPositionDto"];
+            thirtyDayReturn: null | components["schemas"]["ThirtyDayReturnDto"];
             /** Format: double */
-            thirtyDayReturn: null | number | string;
-            /** Format: double */
-            thirtyDayStartValue: null | number | string;
-            /** Format: double */
-            thirtyDayEndValue: null | number | string;
+            annualizedVolatility: null | number | string;
         };
         RenamePortfolioRequest: {
             name: string;
@@ -164,6 +161,14 @@ export interface components {
         SecurityDto: {
             ticker: string;
             name: string;
+        };
+        ThirtyDayReturnDto: {
+            /** Format: double */
+            rate: number | string;
+            /** Format: double */
+            startValue: number | string;
+            /** Format: double */
+            endValue: number | string;
         };
         UpdateHoldingSharesRequest: {
             /** Format: double */

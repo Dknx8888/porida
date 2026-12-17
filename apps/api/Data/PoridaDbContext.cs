@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Porida.Api.Features.Portfolios;
 using Porida.Api.Features.Holdings;
 using Porida.Api.Features.Securities;
+using Porida.Api.Features.TradingSessions;
 
 namespace Porida.Api.Data;
 
@@ -11,6 +12,7 @@ public class PoridaDbContext(DbContextOptions<PoridaDbContext> options) : DbCont
     public DbSet<Holding> Holdings => Set<Holding>();
     public DbSet<Security> Securities => Set<Security>();
     public DbSet<DailyPrice> DailyPrices => Set<DailyPrice>();
+    public DbSet<TradingSession> TradingSessions => Set<TradingSession>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -21,6 +23,7 @@ public class PoridaDbContext(DbContextOptions<PoridaDbContext> options) : DbCont
         ConfigureHolding(modelBuilder);
         ConfigureSecurity(modelBuilder);
         ConfigureDailyPrice(modelBuilder);
+        ConfigureTradingSession(modelBuilder);
     }
 
     private void ConfigurePortfolio(ModelBuilder modelBuilder)
@@ -136,7 +139,7 @@ public class PoridaDbContext(DbContextOptions<PoridaDbContext> options) : DbCont
         
         dailyPrice.ToTable("daily_price", "public");
         
-        dailyPrice.HasKey((dp) => new {dp.SecurityId, dp.Date})
+        dailyPrice.HasKey(dp => new {dp.SecurityId, dp.Date})
             .HasName("pk_daily_price");
 
         dailyPrice.Property(dp => dp.SecurityId)
@@ -162,5 +165,25 @@ public class PoridaDbContext(DbContextOptions<PoridaDbContext> options) : DbCont
         dailyPrice.HasOne<Security>()
             .WithMany()
             .HasForeignKey(dp => dp.SecurityId);
+    }
+
+    private void ConfigureTradingSession(ModelBuilder modelBuilder)
+    {
+        var tradingSession = modelBuilder.Entity<TradingSession>();
+        
+        tradingSession.ToTable("trading_session", "public");
+
+        tradingSession.HasKey(ts => ts.SessionDate)
+            .HasName("pk_trading_session");
+        
+        tradingSession.Property(ts => ts.SessionDate)
+            .HasColumnName("session_date")
+            .HasColumnType("date")
+            .IsRequired();
+
+        tradingSession.Property(ts => ts.ClosesAtUtc)
+            .HasColumnName("closes_at_utc")
+            .HasColumnType("timestamp with time zone")
+            .IsRequired();
     }
 }

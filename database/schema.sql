@@ -80,6 +80,14 @@ CREATE TABLE public.security (
     CONSTRAINT security_ticker_normalized CHECK (((ticker <> ''::text) AND (ticker = upper(btrim(ticker)))))
 );
 
+--
+-- Name: trading_session; Type: TABLE; Schema: public; Owner: -
+--
+CREATE TABLE public.trading_session (
+    session_date date PRIMARY KEY,
+    closes_at_utc timestamptz NOT NULL
+);
+
 
 --
 -- Name: COLUMN security.currency; Type: COMMENT; Schema: public; Owner: -
