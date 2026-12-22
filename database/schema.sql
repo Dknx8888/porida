@@ -73,7 +73,7 @@ CREATE TABLE public.security (
     name text NOT NULL,
     sector text,
     currency text NOT NULL,
-    is_etf boolean NOT NULL,
+    is_etf boolean,
     CONSTRAINT security_currency_usd CHECK ((currency = 'USD'::text)),
     CONSTRAINT security_name_not_blank CHECK ((btrim(name) <> ''::text)),
     CONSTRAINT security_sector_not_blank CHECK (((sector IS NULL) OR (btrim(sector) <> ''::text))),

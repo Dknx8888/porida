@@ -7,5 +7,5 @@ public class Security
     public required string Name { get; set; }
     public string? Sector { get; set; }
     public required string Currency { get; set; }
-    public bool IsEtf { get; set; }
+    public bool? IsEtf { get; set; }
 }

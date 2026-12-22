@@ -6,6 +6,7 @@ import { TitleBar } from "@/components/layout/titlebar";
 import { PencilToSquare } from "@gravity-ui/icons";
 import { HoldingsTable } from "../holdings/holdings-table";
 import { PortfolioKpis } from "./portfolio-kpis";
+import { PortfolioCharts } from "./charts/portfolio-charts";
 
 // React supplies { id: "aaa" } when <PortfolioDetails id="aaa" />
 // So PortfolioDetails(id: string) does not work
@@ -25,6 +26,7 @@ export function PortfolioDetails({ id }: { id: string }) {
 
             <div className="flex flex-col gap-4">
                 <PortfolioKpis id={id} />
+                <PortfolioCharts id={id} />
                 <HoldingsTable id={id} />
             </div>
         </div>

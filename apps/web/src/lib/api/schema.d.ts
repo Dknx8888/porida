@@ -154,6 +154,13 @@ export interface components {
             thirtyDayReturn: null | components["schemas"]["ThirtyDayReturnDto"];
             /** Format: double */
             annualizedVolatility: null | number | string;
+            valueHistory: components["schemas"]["PortfolioValuePointDto"][];
+        };
+        PortfolioValuePointDto: {
+            /** Format: date */
+            date: string;
+            /** Format: double */
+            value: number | string;
         };
         RenamePortfolioRequest: {
             name: string;
