@@ -22,11 +22,13 @@ Portfolio Homepage:
 - Add and remove holdings, and edit share counts.
 - View each holding’s latest stored closing price and market value.
 - See the total value of priced holdings and how many holdings have price data.
+- Calculate 30-day return and annualized volatility.
+- Show how much of a portfolio’s value is concentrated in its largest holding.
 
 ## What’s next
 
-- Calculate 30-day return and annualized volatility.
-- Show how much of a portfolio’s value is concentrated in its largest holding.
+- A line graph for historical portfolio value along with S&P 500 performance for comparison.
+- A pie chart for the proportions of the shares, maybe in terms of sectors?
 - Publish a live demo with sample portfolios.
 
 ## How to run locally
