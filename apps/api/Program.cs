@@ -1,3 +1,4 @@
+using System.Globalization;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Porida.Api.Features.Health;
@@ -26,7 +27,33 @@ builder.Services.AddHttpClient<AlpacaCalendarClient>(client =>
     client.BaseAddress = new Uri("https://paper-api.alpaca.markets/");
 });
 
+builder.Services.AddScoped<TradingSessionImporter>();
+
 var app = builder.Build();
+
+if (app.Configuration["import"] == "trading-sessions")
+{
+    const string format = "yyyy-MM-dd";
+    var culture = CultureInfo.InvariantCulture;
+
+    if (!DateOnly.TryParseExact(app.Configuration["start"], format, culture,
+            DateTimeStyles.None, out var start) ||
+        !DateOnly.TryParseExact(app.Configuration["end"], format, culture,
+            DateTimeStyles.None, out var end) ||
+        start > end)
+    {
+        Console.Error.WriteLine("Supply --start=yyyy-MM-dd and --end=yyyy-MM-dd, with start on or before end.");
+        Environment.ExitCode = 1;
+        return;
+    }
+
+    await using var scope = app.Services.CreateAsyncScope();
+    var importer = scope.ServiceProvider.GetRequiredService<TradingSessionImporter>();
+    await importer.ImportAsync(start, end, CancellationToken.None);
+
+    Console.WriteLine("Trading sessions imported.");
+    return;
+}
 
 // Configure the HTTP request pipeline.
 if (app.Environment.IsDevelopment())
@@ -402,31 +429,19 @@ app.MapGet("api/portfolios/{id:guid}/summary",
         // Annualized Volatility
         const int requiredSessions = 31;
         double? annualizedVolatility = null;
+        PortfolioValuePointDto[] valueHistory = [];
         
         var asOfDate = new DateOnly(2026, 12, 14);
         var firstDate = new DateOnly(2026, 10, 30);
 
-        var marketClosures = new HashSet<DateOnly>
-        {
-            new(2026, 11, 26) // Thanksgiving
-        };
-
-        var tradingSessionDates = new List<DateOnly>();
-
-        for (var date = firstDate; date <= asOfDate; date = date.AddDays(1))
-        {
-            var isWeekend = date.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday;
-            if (!isWeekend && !marketClosures.Contains(date))
-            {
-                tradingSessionDates.Add(date);
-            }
-        }
+        var expectedDates = await db.TradingSessions
+            .Where(session => session.SessionDate >= firstDate && session.SessionDate <= asOfDate)
+            .OrderByDescending(session => session.SessionDate)
+            .Take(requiredSessions)
+            .Select(s => s.SessionDate)
+            .ToArrayAsync(cancellationToken);
         
-        var expectedDates = tradingSessionDates
-            .Where(date => date <= asOfDate)
-            .OrderBy(date => date) // Sort by OLDEST first
-            .TakeLast(requiredSessions) // Takes the newest 31 sessions from the sorted list
-            .ToArray();
+        Array.Reverse(expectedDates);
 
         var completeDates = completePriceDays
             .Select(day => day.Key)
@@ -439,23 +454,23 @@ app.MapGet("api/portfolios/{id:guid}/summary",
         {
             var pricesByDate = completePriceDays.ToDictionary(day => day.Key);
 
-            var dailyPortfolioValues = expectedDates
-                .Select(date => new
+            valueHistory = expectedDates
+                .Select(date =>
                 {
-                    Date = date,
-                    Value = holdings.Join(
+                    var value = holdings.Join(
                         pricesByDate[date],
                         holding => holding.SecurityId,
                         price => price.SecurityId,
                         (holding, price) => holding.Shares * price.AdjustedClose
-                    ).Sum()
+                    ).Sum();
+                    return new PortfolioValuePointDto(date, value);
                 })
                 .ToArray();
 
             // r_t = (V_t - V_(t-1))/V_(t-1)
-            var dailyReturns = dailyPortfolioValues
+            var dailyReturns = valueHistory
                 .Zip(
-                    dailyPortfolioValues.Skip(1),
+                    valueHistory.Skip(1),
                     (prev, curr) => (curr.Value - prev.Value) / prev.Value
                 ).ToArray();
             
@@ -477,14 +492,12 @@ app.MapGet("api/portfolios/{id:guid}/summary",
             holdingsCount,
             largestPosition,
             thirtyDayReturn,
-            annualizedVolatility
+            annualizedVolatility,
+            valueHistory
         );
         
         return TypedResults.Ok(response);
     })
 .WithName("GetPortfolioSummary");
-
-/////////////////////////////// ALPACA CALENDAR ///////////////////////////////
-
 
 app.Run();

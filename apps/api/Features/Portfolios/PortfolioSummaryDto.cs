@@ -11,11 +11,17 @@ public record ThirtyDayReturnDto(
     decimal EndValue
 );
 
+public record PortfolioValuePointDto(
+    DateOnly Date,
+    decimal Value
+);
+
 public record PortfolioSummaryDto(
     decimal? PortfolioValue,
     int PricedHoldingsCount,
     int HoldingsCount,
     LargestPositionDto? LargestPosition,
     ThirtyDayReturnDto? ThirtyDayReturn,
-    double? AnnualizedVolatility
+    double? AnnualizedVolatility,
+    PortfolioValuePointDto[] ValueHistory
 );

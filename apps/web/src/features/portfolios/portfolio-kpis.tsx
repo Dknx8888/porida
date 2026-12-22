@@ -65,7 +65,11 @@ export function PortfolioKpis({ id }: { id: string }) {
                     value={formattedThirtyDayReturn}
                     note={thirtyDayReturnNote}
                 />
-                <KpiCard label="Annualized Volatility" value={formattedVolatility} />
+                <KpiCard
+                    label="Annualized Volatility"
+                    value={formattedVolatility}
+                    note="Based on 30 daily returns"
+                />
                 <KpiCard
                     label="Largest Position Weight"
                     value={formattedWeight}
