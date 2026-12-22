@@ -14,8 +14,6 @@ Portfolio Homepage:
 
 *The amounts and 30-day changes on the homepage cards are placeholders.*
 
-</details>
-
 ## What's working
 
 - Create, rename, and delete portfolios.
@@ -29,7 +27,12 @@ Portfolio Homepage:
 
 - A line graph for historical portfolio value along with S&P 500 performance for comparison.
 - A pie chart for the proportions of the shares, maybe in terms of sectors?
-- Publish a live demo with sample portfolios.
+- Support real stock and ETF tickers with imported daily price history.
+- Sidebar with icons.
+- Notification center with alerts when a portfolio has problems.
+- Profile settings.
+- **Publish a live demo with sample portfolios.**
+- Then have account sign-ins.
 
 ## How to run locally
 
