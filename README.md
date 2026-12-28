@@ -14,6 +14,11 @@ Portfolio Homepage:
 
 *The amounts and 30-day changes on the homepage cards are placeholders.*
 
+## How to run locally
+
+Follow the [development setup guide](docs/setup.md).
+Also check out the [architecture docs](docs/architecture)! I had fun and learned a lot making them.
+
 ## What's working
 
 - Create, rename, and delete portfolios.
@@ -33,9 +38,5 @@ Portfolio Homepage:
 - Profile settings.
 - **Publish a live demo with sample portfolios.**
 - Then have account sign-ins.
-
-## How to run locally
-
-Follow the [development setup guide](docs/setup.md).
 
 **Stack:** Next.js, React, TypeScript, HeroUI, ASP.NET Core, Entity Framework Core, and PostgreSQL.
