@@ -29,6 +29,11 @@ builder.Services.AddHttpClient<AlpacaCalendarClient>(client =>
 
 builder.Services.AddScoped<TradingSessionImporter>();
 
+builder.Services.AddHttpClient<AlpacaMarketDataClient>(client =>
+{
+    client.BaseAddress = new Uri("https://data.alpaca.markets/");
+});
+
 var app = builder.Build();
 
 if (app.Configuration["import"] == "trading-sessions")
@@ -500,4 +505,5 @@ app.MapGet("api/portfolios/{id:guid}/summary",
     })
 .WithName("GetPortfolioSummary");
 
+app.MapSecurityEndpoints();
 app.Run();

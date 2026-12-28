@@ -38,6 +38,7 @@ public sealed class AlpacaCalendarClient(
     }
 }
 
+// Ignore the warning, Rider doesn't notice the indirect init through JSON deserialization, somehow
 public sealed record AlpacaCalendarRow(
     [property: JsonPropertyName("date")] DateOnly Date,
     [property: JsonPropertyName("core_end")] DateTimeOffset CoreEnd
