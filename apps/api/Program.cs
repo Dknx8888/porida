@@ -7,7 +7,7 @@ using Porida.Api.Features.Holdings;
 using Porida.Api.Features.Securities;
 using Microsoft.EntityFrameworkCore;
 using Porida.Api.Data;
-using Porida.Api.Features.TradingSessions;
+using Porida.Api.Features.TradingCalendar;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -27,17 +27,32 @@ builder.Services.AddHttpClient<AlpacaCalendarClient>(client =>
     client.BaseAddress = new Uri("https://paper-api.alpaca.markets/");
 });
 
-builder.Services.AddScoped<TradingSessionImporter>();
+builder.Services.AddScoped<TradingCalendarImporter>();
 
 builder.Services.AddHttpClient<AlpacaMarketDataClient>(client =>
 {
     client.BaseAddress = new Uri("https://data.alpaca.markets/");
 });
 
+builder.Services.AddScoped<DailyPriceImporter>();
+builder.Services.AddScoped<SecurityPriceHistoryService>();
+
+builder.Services.AddMemoryCache();
+
 var app = builder.Build();
 
-if (app.Configuration["import"] == "trading-sessions")
+// Imports data and validates the inputs
+var importCommand = app.Configuration["import"];
+
+if (importCommand is not null)
 {
+    if (importCommand is not ("trading-calendar" or "daily-prices"))
+    {
+        Console.Error.WriteLine($"Unknown import command: {importCommand}");
+        Environment.ExitCode = 1;
+        return;
+    }
+
     const string format = "yyyy-MM-dd";
     var culture = CultureInfo.InvariantCulture;
 
@@ -47,16 +62,51 @@ if (app.Configuration["import"] == "trading-sessions")
             DateTimeStyles.None, out var end) ||
         start > end)
     {
-        Console.Error.WriteLine("Supply --start=yyyy-MM-dd and --end=yyyy-MM-dd, with start on or before end.");
+        Console.Error.WriteLine(
+            "Supply --start=yyyy-MM-dd and --end=yyyy-MM-dd, with start on or before end.");
         Environment.ExitCode = 1;
         return;
     }
 
+    // The importer runs outside an HTTP request, so a scope needs to manually be created here
     await using var scope = app.Services.CreateAsyncScope();
-    var importer = scope.ServiceProvider.GetRequiredService<TradingSessionImporter>();
-    await importer.ImportAsync(start, end, CancellationToken.None);
 
-    Console.WriteLine("Trading sessions imported.");
+    switch (importCommand)
+    {
+        case "trading-calendar":
+        {
+            var importer = scope.ServiceProvider
+                .GetRequiredService<TradingCalendarImporter>();
+
+            await importer.ImportAsync(start, end, CancellationToken.None);
+
+            Console.WriteLine("Trading sessions imported.");
+            break;
+        }
+
+        case "daily-prices":
+        {
+            var ticker = app.Configuration["ticker"];
+
+            if (string.IsNullOrWhiteSpace(ticker))
+            {
+                Console.Error.WriteLine("Supply --ticker=SYMBOL.");
+                Environment.ExitCode = 1;
+                return;
+            }
+
+            ticker = ticker.Trim().ToUpperInvariant();
+
+            var importer = scope.ServiceProvider
+                .GetRequiredService<DailyPriceImporter>();
+
+            await importer.ImportAsync(ticker, start, end, CancellationToken.None);
+
+            Console.WriteLine("Daily prices imported.");
+            break;
+        }
+    }
+
     return;
 }
 
@@ -376,6 +426,8 @@ app.MapGet("api/portfolios/{id:guid}/summary",
             );
         }
         
+        var cutoff = MarketDataAvailability.GetCutoffUtc();
+        
         // 30-day return
         ThirtyDayReturnDto? thirtyDayReturn = null;
         
@@ -435,12 +487,9 @@ app.MapGet("api/portfolios/{id:guid}/summary",
         const int requiredSessions = 31;
         double? annualizedVolatility = null;
         PortfolioValuePointDto[] valueHistory = [];
-        
-        var asOfDate = new DateOnly(2026, 12, 14);
-        var firstDate = new DateOnly(2026, 10, 30);
 
         var expectedDates = await db.TradingSessions
-            .Where(session => session.SessionDate >= firstDate && session.SessionDate <= asOfDate)
+            .Where(session => session.ClosesAtUtc <= cutoff)
             .OrderByDescending(session => session.SessionDate)
             .Take(requiredSessions)
             .Select(s => s.SessionDate)

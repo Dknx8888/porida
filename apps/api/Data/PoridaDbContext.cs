@@ -2,7 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Porida.Api.Features.Portfolios;
 using Porida.Api.Features.Holdings;
 using Porida.Api.Features.Securities;
-using Porida.Api.Features.TradingSessions;
+using Porida.Api.Features.TradingCalendar;
 
 namespace Porida.Api.Data;
 

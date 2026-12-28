@@ -1,4 +1,4 @@
-namespace Porida.Api.Features.TradingSessions;
+namespace Porida.Api.Features.TradingCalendar;
 
 public class TradingSession
 {

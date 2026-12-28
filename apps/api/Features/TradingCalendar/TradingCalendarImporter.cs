@@ -1,12 +1,12 @@
 using Microsoft.EntityFrameworkCore;
 using Porida.Api.Data;
 
-namespace Porida.Api.Features.TradingSessions;
+namespace Porida.Api.Features.TradingCalendar;
 
-public class TradingSessionImporter(
+public class TradingCalendarImporter(
     AlpacaCalendarClient calendarClient,
     PoridaDbContext dbContext
-    )
+)
 {
     public async Task ImportAsync(
         DateOnly start,
@@ -22,7 +22,7 @@ public class TradingSessionImporter(
                 ClosesAtUtc = row.CoreEnd.UtcDateTime
             })
             .ToList();
-        
+
         await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
 
         foreach (var session in sessions.OrderBy(s => s.SessionDate))

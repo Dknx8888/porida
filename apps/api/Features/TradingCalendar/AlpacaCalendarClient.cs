@@ -1,8 +1,7 @@
 using System.Globalization;
-using System.Net.Http.Json;
 using System.Text.Json.Serialization;
 
-namespace Porida.Api.Features.TradingSessions;
+namespace Porida.Api.Features.TradingCalendar;
 
 public sealed class AlpacaCalendarClient(
     HttpClient httpClient,
