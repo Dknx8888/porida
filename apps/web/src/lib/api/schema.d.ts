@@ -171,6 +171,7 @@ export interface components {
             /** Format: double */
             annualizedVolatility: null | number | string;
             valueHistory: components["schemas"]["PortfolioValuePointDto"][];
+            sectorAllocation: components["schemas"]["SectorAllocationDto"][];
         };
         PortfolioValuePointDto: {
             /** Format: date */
@@ -178,8 +179,23 @@ export interface components {
             /** Format: double */
             value: number | string;
         };
+        ProblemDetails: {
+            type?: null | string;
+            title?: null | string;
+            /** Format: int32 */
+            status?: null | number | string;
+            detail?: null | string;
+            instance?: null | string;
+        };
         RenamePortfolioRequest: {
             name: string;
+        };
+        SectorAllocationDto: {
+            category: string;
+            /** Format: double */
+            value: number | string;
+            /** Format: double */
+            weight: number | string;
         };
         SecurityDto: {
             ticker: string;
@@ -435,6 +451,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": string;
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
         };

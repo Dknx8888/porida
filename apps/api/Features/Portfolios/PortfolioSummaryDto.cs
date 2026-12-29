@@ -16,6 +16,12 @@ public record PortfolioValuePointDto(
     decimal Value
 );
 
+public record SectorAllocationDto(
+    string Category,
+    decimal Value,
+    decimal Weight
+);
+
 public record PortfolioSummaryDto(
     decimal? PortfolioValue,
     int PricedHoldingsCount,
@@ -23,5 +29,6 @@ public record PortfolioSummaryDto(
     LargestPositionDto? LargestPosition,
     ThirtyDayReturnDto? ThirtyDayReturn,
     double? AnnualizedVolatility,
-    PortfolioValuePointDto[] ValueHistory
+    PortfolioValuePointDto[] ValueHistory,
+    SectorAllocationDto[] SectorAllocation
 );

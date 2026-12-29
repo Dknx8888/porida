@@ -3,11 +3,23 @@ import { Ellipsis } from '@gravity-ui/icons'
 import NextLink from "next/link"
 import { useState } from 'react';
 import { useRenamePortfolio, useDeletePortfolio } from './api/portfolio-mutations';
+import { usePortfolioSummary } from './api/portfolio-queries';
 
 type PortfolioCardProps = {
     id: string;
     name: string;
 };
+
+const currencyFormatter = new Intl.NumberFormat("en-US", {
+    style: "currency",
+    currency: "USD",
+});
+
+const percentFormatter = new Intl.NumberFormat("en-US", {
+    style: "percent",
+    signDisplay: "exceptZero",
+    maximumFractionDigits: 1,
+});
 
 export function PortfolioCard({ id, name }: PortfolioCardProps) {
 
@@ -17,6 +29,33 @@ export function PortfolioCard({ id, name }: PortfolioCardProps) {
     const isRenaming = draftName !== null;
     const renameMutation = useRenamePortfolio();
     const deleteMutation = useDeletePortfolio();
+
+    const {
+        data: summary,
+        isPending: isSummaryPending,
+        isError: isSummaryError
+    } = usePortfolioSummary(id);
+
+    const amount = summary?.portfolioValue;
+    const rate = summary?.thirtyDayReturn?.rate;
+    const holdingsCount = Number(summary?.holdingsCount ?? 0);
+    const pricedHoldingsCount = Number(summary?.pricedHoldingsCount ?? 0);
+
+    const formattedPortfolioValue = amount == null
+        ? "-"
+        : currencyFormatter.format(Number(amount));
+
+    const formattedReturn = rate == null
+        ? "-"
+        : percentFormatter.format(Number(rate));
+
+    const returnColor = rate == null
+        ? "text-muted"
+        : formattedReturn.startsWith("+")
+            ? "text-success"
+            : formattedReturn.startsWith("-")
+                ? "text-danger"
+                : "text-muted";
 
     return (
         <Card className='isolate'>
@@ -99,20 +138,39 @@ export function PortfolioCard({ id, name }: PortfolioCardProps) {
 
             <Card.Content>
                 <div>
-	                <Typography.Paragraph className='text-3xl' weight='semibold'>
-	                    $250,142
-	                </Typography.Paragraph>
+                    <Typography.Paragraph className="text-3xl" weight="semibold">
+                        {isSummaryPending ? "…" : formattedPortfolioValue}
+                    </Typography.Paragraph>
 
-	                <div className='flex text-xs pt-2'>
-	                    <p className='text-green-600'>↑ 2.5%</p>
-	                    <p className='text-muted'> · Past 30 days</p>
-	                </div>
+                    {isSummaryPending ? (
+                        <p className="text-xs text-muted pt-2">Loading metrics…</p>
+                    ) : summary ? (
+                        <>
+                            <div className="flex flex-wrap items-baseline gap-1 text-xs pt-2">
+                                <p className={returnColor}>{formattedReturn}</p>
+                                <p className="text-muted">· Past 30 days</p>
+
+                                {holdingsCount === 0 ? (
+                                    <p className="text-muted">· No holdings yet</p>
+                                ) : pricedHoldingsCount < holdingsCount ? (
+                                    <p className="text-muted">
+                                        · {pricedHoldingsCount} of {holdingsCount} holdings priced
+                                    </p>
+                                ) : null}
+                            </div>
+
+                            {isSummaryError && (
+                                <p className="text-xs text-danger pt-1" role="status">
+                                    Could not refresh metrics.
+                                </p>
+                            )}
+                        </>
+                    ) : (
+                        <p className="text-xs text-danger pt-2" role="status">
+                            Could not load metrics.
+                        </p>
+                    )}
                 </div>
-
-                <div>
-
-                </div>
-
             </Card.Content>
 
             <AlertDialog.Backdrop

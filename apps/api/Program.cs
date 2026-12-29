@@ -37,6 +37,8 @@ builder.Services.AddHttpClient<AlpacaMarketDataClient>(client =>
 builder.Services.AddScoped<DailyPriceImporter>();
 builder.Services.AddScoped<SecurityPriceHistoryService>();
 
+builder.Services.AddHostedService<SecurityPriceRefreshWorker>();
+
 builder.Services.AddMemoryCache();
 
 var app = builder.Build();
@@ -270,10 +272,12 @@ app.MapPost("/api/portfolios/{id:guid}/holdings",
             Results<Created<HoldingDto>, 
             BadRequest<string>,
             Conflict<string>,
-            NotFound>> (
+            NotFound,
+            ProblemHttpResult>> (
         Guid id,
         CreateHoldingRequest request, 
         PoridaDbContext db,
+        SecurityPriceHistoryService historyService,
         CancellationToken cancellationToken) =>
     {
         if (request.Shares <= 0) return TypedResults.BadRequest("Shares must be higher than 0.");
@@ -281,19 +285,29 @@ app.MapPost("/api/portfolios/{id:guid}/holdings",
         var portfolioExists = await db.Portfolios
             .AnyAsync(p => p.Id == id, cancellationToken);
         if (!portfolioExists) return TypedResults.NotFound();
-        
-        // Get ticker from the request then look it up in the securities
+
         var ticker = request.Ticker.Trim().ToUpperInvariant();
         var security = await db.Securities
             .SingleOrDefaultAsync(s => s.Ticker == ticker, cancellationToken);
         if (security is null) return TypedResults.NotFound();
         
-        // One holding with the same security per portfolio
+        // There can only be one holding with the same security per portfolio
         var securityAlreadyExists = await db.Holdings
             .AnyAsync(h => h.SecurityId == security.Id && h.PortfolioId == id, cancellationToken);
         if (securityAlreadyExists) return TypedResults.Conflict("The portfolio already has this holding");
 
-        // Adds the holding to the database
+        // Alpaca API dies
+        try
+        {
+            await historyService.EnsureHistoryAsync(security, cancellationToken);
+        }
+        catch (HttpRequestException)
+        {
+            return TypedResults.Problem(
+                title: "Market data is temporarily unavailable.",
+                statusCode: StatusCodes.Status503ServiceUnavailable);
+        }
+        
         var holding = new Holding
         {
             PortfolioId = id,
@@ -304,7 +318,6 @@ app.MapPost("/api/portfolios/{id:guid}/holdings",
         db.Holdings.Add(holding);
         await db.SaveChangesAsync(cancellationToken);
 
-        // Sends the holding to the front-end
         var response = new HoldingDto(
             holding.Id,
             holding.Shares,
@@ -317,7 +330,8 @@ app.MapPost("/api/portfolios/{id:guid}/holdings",
             uri: (string?)null,
             value: response);
     })
-.WithName("CreateHolding");
+.WithName("CreateHolding")
+.ProducesProblem(StatusCodes.Status503ServiceUnavailable);
 
 
 app.MapPatch("/api/portfolios/{id:guid}/holdings/{holdingId:guid}",
@@ -391,6 +405,8 @@ app.MapGet("api/portfolios/{id:guid}/summary",
                     h.Shares,
                     h.SecurityId,
                     s.Ticker,
+                    s.Sector,
+                    s.IsEtf,
                     LatestClose = db.DailyPrices
                         .Where(dp => dp.SecurityId == h.SecurityId)
                         .OrderByDescending(dp => dp.Date)
@@ -407,6 +423,27 @@ app.MapGet("api/portfolios/{id:guid}/summary",
         var pricedHoldingsCount = holdingsWithPrice.Count;
         var portfolioValue = 
             pricedHoldingsCount == 0 ? null : holdingsWithPrice.Sum(h => h.Shares * h.LatestClose);
+
+        // Get sector info
+        SectorAllocationDto[] sectorAllocation = [];
+        if (portfolioValue is { } pricedTotal and > 0)
+        {
+            sectorAllocation = holdingsWithPrice
+                .GroupBy(h => h.IsEtf == true ? "ETFs" : h.Sector ?? "Unclassified")
+                .Select(group =>
+                {
+                    var sectorValue = group.Sum(h => h.Shares * h.LatestClose.GetValueOrDefault());
+                    var sectorWeight = sectorValue / pricedTotal;
+                    var sectorLabel = group.Key;
+
+                    return new SectorAllocationDto(
+                        sectorLabel,
+                        sectorValue,
+                        sectorWeight);
+                })
+                .OrderByDescending(s => s.Weight)
+                .ToArray();
+        }
         
         // Largest pos
         // A missing price can change both the largest position and the portfolio total.
@@ -547,7 +584,8 @@ app.MapGet("api/portfolios/{id:guid}/summary",
             largestPosition,
             thirtyDayReturn,
             annualizedVolatility,
-            valueHistory
+            valueHistory,
+            sectorAllocation
         );
         
         return TypedResults.Ok(response);

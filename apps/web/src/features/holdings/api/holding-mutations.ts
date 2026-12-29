@@ -10,8 +10,17 @@ async function createHolding(
     });
 
     if (!result.response.ok || !result.data) {
-        if (!result.error) throw new Error("Cannot create a holding");
-        throw new Error(result.error);
+        const error = result.error;
+    
+        if (typeof error === "string") {
+            throw new Error(error);
+        }
+    
+        if (error && typeof error === "object" && "title" in error && typeof error.title === "string") {
+            throw new Error(error.title);
+        }
+    
+        throw new Error("Cannot create a holding.");
     }
 
     return result.data;
