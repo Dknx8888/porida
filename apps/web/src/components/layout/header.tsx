@@ -1,7 +1,7 @@
 "use client";
 
 import { LayoutSideContentLeft, Bell, Gear, ArrowRightFromSquare } from '@gravity-ui/icons';
-import { Button, Dropdown, Avatar, Label, Typography, Switch } from '@heroui/react';
+import { Button, Dropdown, Avatar, Label, Typography, Popover } from '@heroui/react';
 import NextLink from 'next/link';
 import { useEffect, useState } from 'react';
 
@@ -61,21 +61,28 @@ export function Header({ isSidebarExpanded, onToggleSidebar }: HeaderProps) {
                 </Button>
                 <NextLink href="/">
 	                <Typography weight='bold'>
-	                    Good {greeting}, Shrek!
+	                    Good {greeting}!
 	                </Typography>
                 </NextLink>
             </div>
 
             <div className="flex shrink-0 items-center gap-3">
                 
-                <Dropdown>
-                    <Button isIconOnly variant='ghost' aria-label='Notifications Toggle'>
-                        <Bell />
+                <Popover>
+                    <Button isIconOnly variant="ghost" aria-label="Notifications">
+                        <Bell aria-hidden="true" />
                     </Button>
-                    <Dropdown.Popover>
-                        <p>placeholder</p>
-                    </Dropdown.Popover>
-                </Dropdown>
+                    <Popover.Content placement="bottom end" offset={8}>
+                        <Popover.Dialog className="w-72 max-w-[calc(100vw-2rem)] p-4">
+                            <Popover.Heading className="text-base font-semibold">
+                                Notifications
+                            </Popover.Heading>
+                            <p className="mt-1 text-sm text-muted">
+                                Coming Soon
+                            </p>
+                        </Popover.Dialog>
+                    </Popover.Content>
+                </Popover>
 
                 <Dropdown>
                     <Button isIconOnly variant='ghost' aria-label='Profile Options'>
