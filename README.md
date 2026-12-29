@@ -12,8 +12,6 @@ Portfolio Homepage:
 
 ![PoRiDa homepage showing three demo portfolios](assets/Portfolio_Dashboard.png)
 
-*The amounts and 30-day changes on the homepage cards are placeholders.*
-
 ## How to run locally
 
 Follow the [development setup guide](docs/setup.md).
