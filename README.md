@@ -2,7 +2,7 @@
 
 PoRiDa is a web application for tracking stock portfolios and understanding their value and risk. It is useful when users want to try out hypothetical stock portfolios using live market data to understand the performance without risking real cash.
 
-**Status:** PoRiDa is still in development. The updates may feel slow because I started this project to learn portfolio analytics by building the calculations and the dashboard along with learning about development progress tracking, as well as learning more about the tech stack. Right now, portfolio tracking and valuation work locally, and risk metrics and a hosted demo are planned. At the moment the sector data is taken from the [DataHub S&P 500 Companies dataset](https://github.com/datasets/s-and-p-500-companies) until I find another API or a better solution to get all sector classifications live.
+**Status:** PoRiDa is still in development. The updates may feel slow because I started this project to learn portfolio analytics by building the calculations and the dashboard along with learning about development progress tracking, as well as learning more about the tech stack. Right now, portfolio tracking and valuation work locally, and a hosted demo is planned. At the moment the sector data is taken from the [DataHub S&P 500 Companies dataset](https://github.com/datasets/s-and-p-500-companies) until I find another API or a better solution to get all sector classifications live.
 
 Portfolio Details:
 
