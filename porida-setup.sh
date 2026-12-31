@@ -1,12 +1,5 @@
 #!/usr/bin/env bash
-# Porida setup: Ubuntu, Ultramarine, and native Windows through Git Bash.
-# See SETUP.md for platform requirements, version sources, and operation modes.
-# References:
-# https://www.postgresql.org/download/linux/redhat/
-# https://packages.fedoraproject.org/pkgs/postgresql18/postgresql-server/fedora-44.html
-# https://github.com/devexp-db/postgresql-setup
-# https://www.postgresql.org/docs/18/auth-pg-hba-conf.html
-# Run with bash, never source and never sudo the entire script.
+# See docs/setup.md for local setup.
 set -Eeuo pipefail
 
 # Prefix constants to avoid collisions with NVM's internal variables.
@@ -38,53 +31,8 @@ porida_warn() { printf 'Warning: %s\n' "$*" >&2; }
 porida_die() { printf 'Error: %s\n' "$*" >&2; exit 1; }
 
 porida_help() {
-  cat <<'HELP'
-Usage:
-  bash porida-setup.sh
-  bash porida-setup.sh --check
-  bash porida-setup.sh --plan
-  bash porida-setup.sh --db-only
-  bash porida-setup.sh --configure-api
-  bash porida-setup.sh --help
-
-No option: show a plan, ask for confirmation, install development tools,
-start PostgreSQL, and initialize Porida's missing role/database/schema.
---check: read-only tool/service/readiness checks; no sudo/elevation or
-database writes. Does not authenticate application credentials or check schema.
---plan: print intended actions without installing or initializing anything.
---db-only: initialize Porida using existing PostgreSQL 18; no tool installs,
-service starts, profile edits, or authentication-file changes.
---configure-api: prompt privately for the DB password, save
-ConnectionStrings:Porida in .NET User Secrets, and create frontend .env.local
-from its example only if it is missing.
-
-Platforms:
-  Ubuntu 22.04/24.04/26.04, Ultramarine 43/44: x86_64 or aarch64.
-  Linux full setup needs Bash, sudo, internet, systemd, a Bash/Zsh login shell.
-  Windows x64: Git Bash, Windows PowerShell 5.1+, WinGet (App Installer).
-  Windows tools and PostgreSQL run natively; the PostgreSQL installer is
-  interactive so you choose its administrator password privately.
-  WSL uses the detected Linux distribution and requires systemd for full setup.
-
-Versions:
-  .NET SDK 10.0; Node 24.x; Bun 1.4.2; PostgreSQL 18 on localhost:5432.
-  Linux uses NVM 0.40.7 for new installs and retains existing NVM.
-  Windows selects a Node 24.x version from WinGet explicitly.
-
-Existing passwords, ownership, schema, and data are preserved.
-Conflicting clusters/custom service layouts are rejected, not upgraded.
-Import schema only when no user objects exist. Nonempty databases are
-preserved; their schema completeness is not checked.
-Ultramarine full setup backs up pg_hba.conf before adding only Porida's
-localhost SCRAM rules. --db-only does not edit authentication.
-Windows DB setup uses an owner-only temporary pgpass file, deleted afterward.
-
-Default schema: database/schema.sql beside this script.
-Override: PORIDA_SCHEMA_FILE=/absolute/path/schema.sql.
-Full Linux setup maintains a backed-up Porida block in .bashrc or .zshrc.
-Local credentials are configured separately with --configure-api.
-See SETUP.md for platform instructions and build/API-type commands.
-HELP
+  echo 'Usage: bash porida-setup.sh [--plan | --check | --db-only | --configure-api | --seed | --help]'
+  echo 'See docs/setup.md for setup instructions.'
 }
 
 porida_read_os_release() {
@@ -126,8 +74,8 @@ porida_platform() {
       ;;
     ultramarine)
       case "${VERSION_ID:-}" in
-        43|44) ;;
-        *) porida_die "Supported Ultramarine releases: 43 and 44." ;;
+        43|44|45) ;;
+        *) porida_die "Supported Ultramarine releases: 43, 44 and 45." ;;
       esac
       PORIDA_PLATFORM=ultramarine
       PORIDA_RELEASE=$VERSION_ID
@@ -479,10 +427,7 @@ porida_check() {
 
   ((porida_failures == 0)) ||
     porida_die "$porida_failures check(s) failed."
-
-  printf 'Tool checks passed. Server version/application credentials/schema not tested.\n'
 }
-
 
 # Use a specific local socket and port, not inherited PGHOST/PGPORT.
 porida_admin() {
@@ -519,8 +464,7 @@ porida_database() {
   )
 
   if [[ "$porida_role_exists" != 1 ]]; then
-    printf '\nSet the local application-role password; use it for the API User Secrets.\n'
-    printf 'The password will not be displayed or placed in shell history.\n'
+    echo 'Choose a password for portfolio_app.'
 
     # Create the role and its password together; a failed prompt rolls back.
     porida_admin \
@@ -597,17 +541,13 @@ porida_database() {
   )
 
   if [[ "$porida_has_objects" == t ]]; then
-    porida_info "Existing user objects found; schema import skipped"
-    printf 'Existing schema/data preserved. Schema completeness is not checked.\n'
+    porida_info "Database is not empty. Skipping schema import."
   elif [[ "$porida_has_objects" == f ]]; then
     porida_info "Importing schema into the empty database"
     printf 'Schema: %s\n' "$PORIDA_SCHEMA_FILE"
     printf 'Enter the portfolio_app password when prompted.\n'
 
     # Authenticate as the application role so it owns created objects.
-    # -X ignores local psql startup files.
-    # ON_ERROR_STOP stops at the first SQL error.
-    # Single transaction rolls back a failed transactional schema import.
     if ! env -u PGHOSTADDR -u PGOPTIONS -u PGSERVICE -u PGSERVICEFILE -u PGPASSWORD \
       "$PORIDA_PSQL" \
       -X \
@@ -626,11 +566,6 @@ porida_database() {
   else
     porida_die "Could not determine whether the database is empty."
   fi
-
-  printf '\nConfigure ConnectionStrings:Porida in .NET User Secrets with:\n'
-  printf '  Host: localhost\n  Port: %s\n  User: %s\n  Database: %s\n' \
-    "$PORIDA_DB_PORT" "$PORIDA_DB_ROLE" "$PORIDA_DB_NAME"
-  printf 'Use the password assigned to this local PostgreSQL role.\n'
 }
 
 porida_download() {
@@ -669,7 +604,6 @@ porida_install() {
     porida_die "Sync the schema file first: $PORIDA_SCHEMA_FILE"
   porida_profile_path
 
-  porida_help
   porida_plan
   printf '\nShell profile: %s\nSchema: %s\n' "$PORIDA_PROFILE_FILE" "$PORIDA_SCHEMA_FILE"
   read -r -p "Proceed with installation and DB initialization? [y/N] " \
@@ -725,26 +659,19 @@ porida_install() {
   else
     porida_database
   fi
-
-  porida_next_steps
 }
 
-
-
 porida_plan() {
-  printf 'Detected platform: %s %s\n' "$PORIDA_PLATFORM" "$PORIDA_RELEASE"
+  printf 'Platform: %s %s\n' "$PORIDA_PLATFORM" "$PORIDA_RELEASE"
   if [[ "$PORIDA_PLATFORM" == ubuntu ]]; then
-    printf 'apt: build tools, curl, Git, unzip, vim, postgresql-common,\n'
-    printf '     dotnet-sdk-10.0, postgresql-18, postgresql-client-18.\n'
-    [[ "$PORIDA_RELEASE" != 22.04 ]] ||
-      printf '.NET 10 on 22.04: Canonical ppa:dotnet/backports when SDK is missing.\n'
-    printf 'Add official PGDG only when PostgreSQL 18 has no apt candidate.\n'
+    echo 'APT: build tools, Git, .NET 10 and PostgreSQL 18 (PGDG if needed).'
+    if [[ "$PORIDA_RELEASE" == 22.04 ]]; then
+      echo 'Use Canonical .NET backports if needed.'
+    fi
   else
-    printf 'dnf: build tools, curl, Git, unzip, vim-enhanced,\n'
-    printf '     dotnet-sdk-10.0 and native PostgreSQL 18.\n'
+    echo 'DNF: build tools, Git, .NET 10 and PostgreSQL 18. Configure local PostgreSQL authentication for PoRiDa.'
   fi
-  printf 'Install/reuse NVM and Node 24; install Bun 1.4.2.\n'
-  printf 'Initialize only missing Porida DB objects; preserve existing data.\n'
+  echo 'Configure NVM, Node 24 and Bun 1.4.2. Initialize the local PoRiDa database if empty.'
 }
 
 porida_has_dotnet_sdk() {
@@ -771,7 +698,7 @@ porida_install_ubuntu() {
   porida_ubuntu_preflight
   sudo apt-get update
   sudo apt-get install -y \
-    build-essential ca-certificates curl git unzip vim postgresql-common
+    build-essential ca-certificates curl git unzip postgresql-common
   if ! porida_has_dotnet_sdk; then
     if grep -rqs 'packages.microsoft.com.*ubuntu' \
       /etc/apt/sources.list /etc/apt/sources.list.d; then
@@ -807,7 +734,7 @@ porida_install_ultramarine() {
   porida_service_preflight
   porida_data_preflight
   sudo dnf install --refresh -y \
-    gcc gcc-c++ make openssl-devel ca-certificates curl git unzip vim-enhanced \
+    gcc gcc-c++ make openssl-devel ca-certificates curl git unzip \
     dotnet-sdk-10.0 \
     "postgresql-${PORIDA_PG_MAJOR}.*" "postgresql-server-${PORIDA_PG_MAJOR}.*"
   porida_require_client
@@ -821,42 +748,70 @@ porida_install_ultramarine() {
   sudo systemctl enable --now "$PORIDA_PG_SERVICE"
 }
 
-porida_next_steps() {
-  printf '\nOpen a new terminal, then from the repository root:\n'
-  printf '  bun install --frozen-lockfile\n'
-  printf '  bash porida-setup.sh --configure-api\n'
-  printf 'Start in separate terminals: bun run dev:api and bun run dev:web\n'
-  printf 'See SETUP.md for API types and build checks.\n'
-}
-
-porida_configure_api() {
-  local porida_password porida_project="$PORIDA_SCRIPT_DIR/apps/api/Porida.Api.csproj"
-  [[ -r "$porida_project" ]] || porida_die "API project missing: $porida_project"
+porida_configure_api() (
+  cd "$PORIDA_SCRIPT_DIR"
+  local project=apps/api/Porida.Api.csproj password key_id secret_key=""
+  [[ -r "$project" ]] || porida_die "API project missing: $project"
   porida_has_dotnet_sdk || porida_die ".NET SDK 10.0 is required."
-  command -v node >/dev/null || porida_die "Node is needed to safely encode the secret."
-  IFS= read -r -s -p "Local portfolio_app database password: " porida_password ||
-    porida_die "Could not read password."
+  command -v node >/dev/null || porida_die "Node.js is required."
+
+  IFS= read -rs -p "portfolio_app password: " password || porida_die "Password required."
   printf '\n'
-  if ! printf '%s' "$porida_password" |
+  [[ -n "$password" ]] || porida_die "Password required."
+  IFS= read -rs -p "Alpaca paper key ID (Enter to skip): " key_id || porida_die "Input cancelled."
+  printf '\n'
+  if [[ -n "$key_id" ]]; then
+    IFS= read -rs -p "Alpaca secret key: " secret_key || porida_die "Secret key required."
+    printf '\n'
+    [[ -n "$secret_key" ]] || porida_die "Secret key required."
+  fi
+
+  # Pass secrets through stdin so they stay out of command arguments.
+  printf '%s\0' "$password" "$key_id" "$secret_key" |
     node -e '
-      const fs = require("node:fs");
-      const password = fs.readFileSync(0, "utf8").replaceAll("\"", "\"\"");
-      const connection = "Host=localhost;Port=5432;Database=portfolio_risk_dashboard;Username=portfolio_app;Password=\"" + password + "\"";
-      process.stdout.write(JSON.stringify({"ConnectionStrings:Porida": connection}));
-    ' |
-    dotnet user-secrets set --project "$porida_project"; then
-    unset porida_password
-    porida_die "Could not save API secrets."
+      const [password, id, secret] = require("node:fs").readFileSync(0, "utf8").split("\0");
+      const [port, db, user] = process.argv.slice(1);
+      const connection = `Host=localhost;Port=${port};Database=${db};Username=${user};Password="${password.replaceAll("\"", "\"\"")}"`;
+      const settings = {"ConnectionStrings:Porida": connection};
+      if (id) {
+        settings["Alpaca:KeyId"] = id;
+        settings["Alpaca:SecretKey"] = secret;
+      }
+      process.stdout.write(JSON.stringify(settings));
+    ' "$PORIDA_DB_PORT" "$PORIDA_DB_NAME" "$PORIDA_DB_ROLE" |
+    dotnet user-secrets set --project "$project" || porida_die "Could not save API secrets."
+
+  if [[ ! -e apps/web/.env.local ]]; then
+    umask 077
+    cp -- apps/web/.env.example apps/web/.env.local
   fi
-  unset porida_password
-  if [[ ! -e "$PORIDA_SCRIPT_DIR/apps/web/.env.local" ]]; then
-    [[ -r "$PORIDA_SCRIPT_DIR/apps/web/.env.example" ]] ||
-      porida_die "Frontend environment example missing."
-    (umask 077; cp -- "$PORIDA_SCRIPT_DIR/apps/web/.env.example" \
-      "$PORIDA_SCRIPT_DIR/apps/web/.env.local")
+)
+
+porida_seed() (
+  cd "$PORIDA_SCRIPT_DIR"
+  local -a client=("$PORIDA_PSQL")
+  if [[ "$PORIDA_PLATFORM" == windows ]]; then
+    local psql_path
+    psql_path="$(cygpath -u "${PROGRAMFILES:-${ProgramFiles:-C:/Program Files}}")/PostgreSQL/$PORIDA_PG_MAJOR/bin/psql.exe"
+    [[ -x "$psql_path" ]] || psql_path=$(command -v psql.exe) || porida_die "PostgreSQL client missing."
+    client=("$psql_path")
+    if [[ -t 0 && -t 1 && "${TERM:-}" == xterm* ]] && command -v winpty >/dev/null; then
+      client=(winpty "$psql_path")
+    fi
+  else
+    porida_require_client
   fi
-  printf 'API connection configured for this OS/user. Start with bun run dev:api.\n'
-}
+
+  [[ -r database/seeds/import-sectors.sql && -r database/seeds/sp500-constituents.csv ]] ||
+    porida_die "Sector seed files missing."
+  unset PGHOSTADDR PGOPTIONS PGSERVICE PGSERVICEFILE PGPASSWORD
+  "${client[@]}" -X -h localhost -p "$PORIDA_DB_PORT" -U "$PORIDA_DB_ROLE" \
+    -d "$PORIDA_DB_NAME" -W -v ON_ERROR_STOP=1 \
+    -c "INSERT INTO public.security (ticker, name, currency, is_etf)
+        VALUES ('AAPL', 'Apple Inc.', 'USD', false)
+        ON CONFLICT (ticker) DO NOTHING;" \
+    -f database/seeds/import-sectors.sql
+)
 
 porida_windows() {
   local porida_mode="${1#--}" porida_ps_file porida_exit=0
@@ -868,9 +823,8 @@ porida_windows() {
   cat > "$porida_ps_file" <<'POWERSHELL'
 #Requires -Version 5.1
 param(
-  [ValidateSet('install', 'check', 'plan', 'db-only', 'configure-api')]
+  [ValidateSet('install', 'check', 'plan', 'db-only')]
   [string]$Mode,
-  [string]$ProjectRoot,
   [string]$SchemaFile,
   [string]$BunVersion,
   [string]$NodeMajor,
@@ -933,14 +887,8 @@ function Get-PoridaPgBin {
   throw 'PostgreSQL 18 client missing. Use full setup or add its bin directory to PATH.'
 }
 function Show-PoridaPlan {
-  Write-Host 'Detected platform: Windows x64 (native tools through Git Bash/PowerShell)'
-  Write-Host ('WinGet: OpenJS.NodeJS.LTS, explicitly selecting a ' + $NodeMajor + '.x version.')
-  Write-Host 'WinGet: Microsoft.DotNet.SDK.10.'
-  Write-Host ('Official Bun installer: version ' + $BunVersion + ' for this user.')
-  Write-Host 'WinGet: PostgreSQL.PostgreSQL.18 with an interactive installer.'
-  Write-Host 'Choose port 5432 and the default PostgreSQL 18 Windows service.'
-  Write-Host 'Create only missing Porida DB objects; import schema only when empty.'
-  Write-Host 'Configure per-user .NET secrets separately with --configure-api.'
+  Write-Host "Windows x64: install Node $NodeMajor, .NET 10 and PostgreSQL $PgMajor via WinGet."
+  Write-Host "Install Bun $BunVersion and initialize the local PoRiDa database if empty."
 }
 function Test-PoridaTools {
   $PoridaFailures = 0
@@ -965,7 +913,6 @@ function Test-PoridaTools {
     if ($LASTEXITCODE -ne 0) { throw 'PostgreSQL is not ready on localhost:5432.' }
   } catch { Write-Warning $_.Exception.Message; $PoridaFailures++ }
   if ($PoridaFailures -ne 0) { throw ($PoridaFailures.ToString() + ' check(s) failed.') }
-  Write-Host 'Tool checks passed. Server version/application credentials/schema not tested.'
 }
 function Get-PoridaNodeVersion {
   $PoridaWingetArgs = @('show', '--id', 'OpenJS.NodeJS.LTS', '--exact', '--versions',
@@ -1044,10 +991,6 @@ function Install-PoridaTools {
   if ($PoridaService.Status -ne 'Running') { Start-Service -Name $PoridaServiceName }
   Test-PoridaTools
   Initialize-PoridaDatabase
-  Write-Host 'Open a new terminal. From the repository root:'
-  Write-Host '  bun install --frozen-lockfile'
-  Write-Host '  bash porida-setup.sh --configure-api'
-  Write-Host 'Start in separate terminals: bun run dev:api and bun run dev:web'
 }
 function Invoke-PoridaPsql {
   param([string]$Database, [string]$UserName, [string[]]$Arguments)
@@ -1109,7 +1052,7 @@ function Initialize-PoridaDatabase {
     $PoridaRoleExists = Invoke-PoridaPsql -Database postgres -UserName postgres -Arguments @(
       '-Atc', "SELECT 1 FROM pg_roles WHERE rolname = '$PoridaRole';")
     if ($PoridaRoleExists -ne '1') {
-      Write-Host 'Choose the portfolio_app password; use the same password for --configure-api.'
+      Write-Host 'Choose a password for portfolio_app.'
       $PoridaCreateArgs = @('-X', '-h', 'localhost', '-p', $PoridaPort, '-U', 'postgres',
         '-d', 'postgres', '--no-password', '--set=ON_ERROR_STOP=on',
         '-c', "BEGIN; SET LOCAL password_encryption = 'scram-sha-256';",
@@ -1139,7 +1082,7 @@ SELECT (
 '@
     $PoridaHasObjects = Invoke-PoridaPsql -Database $PoridaDatabase -UserName postgres -Arguments @('-Atc', $PoridaObjectQuery)
     if ($PoridaHasObjects -eq 't') {
-      Write-Host 'Existing user objects found; schema import skipped. Existing data preserved.'
+      Write-Host 'Database is not empty. Skipping schema import.'
     } elseif ($PoridaHasObjects -eq 'f') {
       Write-Host ('Importing empty database from: ' + $SchemaFile)
       Write-Host 'Enter the portfolio_app password when psql prompts.'
@@ -1148,7 +1091,6 @@ SELECT (
         '--single-transaction', '--file', $SchemaFile)
       Invoke-PoridaCommand -Executable (Join-Path $PoridaPgBin 'psql.exe') -Arguments $PoridaImportArgs
     } else { throw 'Could not determine whether the database is empty.' }
-    Write-Host 'Configure ConnectionStrings:Porida in .NET User Secrets using --configure-api.'
   } finally {
     foreach ($PoridaName in $PoridaSavedEnvironment.Keys) {
       [Environment]::SetEnvironmentVariable($PoridaName, $PoridaSavedEnvironment[$PoridaName], 'Process')
@@ -1158,38 +1100,6 @@ SELECT (
     if (Test-Path -LiteralPath $PoridaTemp) { Remove-Item -LiteralPath $PoridaTemp -Recurse -Force }
   }
 }
-function Set-PoridaApi {
-  $PoridaProject = Join-Path $ProjectRoot 'apps\api\Porida.Api.csproj'
-  if (-not (Test-Path -LiteralPath $PoridaProject -PathType Leaf)) { throw ('API project missing: ' + $PoridaProject) }
-  if (-not (Test-PoridaSdk)) { throw '.NET SDK 10.0 is required.' }
-  $PoridaSecret = Read-Host 'Local portfolio_app database password' -AsSecureString
-  $PoridaPointer = [IntPtr]::Zero
-  $PoridaOldEncoding = $OutputEncoding
-  try {
-    $PoridaPointer = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($PoridaSecret)
-    $PoridaBuilder = [System.Data.Common.DbConnectionStringBuilder]::new()
-    $PoridaBuilder['Host'] = 'localhost'
-    $PoridaBuilder['Port'] = $PoridaPort
-    $PoridaBuilder['Database'] = $PoridaDatabase
-    $PoridaBuilder['Username'] = $PoridaRole
-    $PoridaBuilder['Password'] = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($PoridaPointer)
-    $PoridaJson = @{ 'ConnectionStrings:Porida' = $PoridaBuilder.ConnectionString } | ConvertTo-Json -Compress
-    $OutputEncoding = [Text.UTF8Encoding]::new($false)
-    $PoridaJson | & dotnet.exe user-secrets set --project $PoridaProject
-    if ($LASTEXITCODE -ne 0) { throw 'Could not save API secrets.' }
-    $PoridaJson = $null
-    $PoridaBuilder.Clear()
-    $PoridaLocal = Join-Path $ProjectRoot 'apps\web\.env.local'
-    if (-not (Test-Path -LiteralPath $PoridaLocal)) {
-      Copy-Item -LiteralPath (Join-Path $ProjectRoot 'apps\web\.env.example') -Destination $PoridaLocal
-    }
-    Write-Host 'API connection configured for this Windows account. Start with bun run dev:api.'
-  } finally {
-    $OutputEncoding = $PoridaOldEncoding
-    if ($PoridaPointer -ne [IntPtr]::Zero) { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($PoridaPointer) }
-    $PoridaSecret.Dispose()
-  }
-}
 try {
   Update-PoridaPath
   switch ($Mode) {
@@ -1197,7 +1107,6 @@ try {
     'check' { Test-PoridaTools }
     'install' { Install-PoridaTools }
     'db-only' { Initialize-PoridaDatabase }
-    'configure-api' { Set-PoridaApi }
   }
   exit 0
 } catch { Write-Error $_.Exception.Message -ErrorAction Continue; exit 1 }
@@ -1206,7 +1115,6 @@ POWERSHELL
     -NoLogo -NoProfile -ExecutionPolicy Bypass
     -File "$(cygpath -w "$porida_ps_file")"
     -Mode "$porida_mode"
-    -ProjectRoot "$(cygpath -w "$PORIDA_SCRIPT_DIR")"
     -SchemaFile "$(cygpath -w "$PORIDA_SCHEMA_FILE")"
     -BunVersion "$PORIDA_BUN_VERSION" -NodeMajor "$PORIDA_NODE_MAJOR"
     -PgMajor "$PORIDA_PG_MAJOR" -DotnetChannel "$PORIDA_DOTNET_CHANNEL"
@@ -1226,10 +1134,15 @@ porida_main() {
   (($# <= 1)) || porida_die "Expected at most one option."
   case "${1:-}" in
     --help|-h) porida_help; return ;;
-    ""|--check|--plan|--db-only|--configure-api) ;;
+    --configure-api) porida_configure_api; return ;;
+    ""|--check|--plan|--db-only|--seed) ;;
     *) porida_die "Unknown option: $1. Use --help." ;;
   esac
   porida_platform
+  if [[ "${1:-}" == --seed ]]; then
+    porida_seed
+    return
+  fi
   if [[ "$PORIDA_PLATFORM" == windows ]]; then
     porida_windows "${1:---install}"
     return
@@ -1239,7 +1152,6 @@ porida_main() {
     --plan) porida_plan ;;
     --check) porida_check ;;
     --db-only) porida_database ;;
-    --configure-api) porida_configure_api ;;
     "") porida_install ;;
   esac
 }
