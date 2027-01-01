@@ -26,6 +26,9 @@ CREATE TABLE public.guest_session (
         CHECK (expires_at > created_at)
 );
 
+CREATE INDEX ix_guest_session_expires_at
+    ON public.guest_session (expires_at);
+
 -- Market data
 
 CREATE TABLE public.security (
@@ -88,6 +91,7 @@ CREATE TABLE public.trading_session (
 
 CREATE TABLE public.portfolio (
     id uuid DEFAULT gen_random_uuid(),
+    guest_session_id uuid NOT NULL,
     name text NOT NULL,
     created_at timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -95,9 +99,16 @@ CREATE TABLE public.portfolio (
     CONSTRAINT pk_portfolio 
         PRIMARY KEY (id),
     
+    CONSTRAINT fk_portfolio_guest_session
+        FOREIGN KEY (guest_session_id) REFERENCES public.guest_session(id)
+        ON DELETE CASCADE,
+    
     CONSTRAINT ck_portfolio_name_not_blank 
         CHECK (btrim(name) <> '')
 );
+
+CREATE INDEX ix_portfolio_guest_session_id
+    ON public.portfolio (guest_session_id);
 
 CREATE TABLE public.holding (
     id uuid DEFAULT gen_random_uuid(),
