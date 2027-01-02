@@ -1,18 +1,55 @@
 using System.Globalization;
+using System.Security.Claims;
 using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Porida.Api.Features.Health;
 using Porida.Api.Features.Portfolios;
 using Porida.Api.Features.Holdings;
 using Porida.Api.Features.Securities;
+using Porida.Api.Features.GuestSessions;
 using Microsoft.EntityFrameworkCore;
 using Porida.Api.Data;
 using Porida.Api.Features.TradingCalendar;
 
 var builder = WebApplication.CreateBuilder(args);
+    
+var guestSessionLifetimeHours =
+    builder.Configuration.GetValue<int>("GuestSessions:LifetimeHours");
+
+if (guestSessionLifetimeHours <= 0)
+{
+    throw new InvalidOperationException(
+        "GuestSessions:LifetimeHours must be positive.");
+}
+
+var guestSessionLifetime = TimeSpan.FromHours(guestSessionLifetimeHours);
 
 builder.Services.AddOpenApi();
 builder.Services.AddValidation();
+
+builder.Services.AddScoped<GuestSessionCookieEvents>();
+builder.Services
+    .AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
+    .AddCookie(options =>
+    {
+        options.Cookie.Name = "porida.guest";
+        options.Cookie.HttpOnly = true;
+        options.Cookie.SameSite = SameSiteMode.Lax;
+        options.Cookie.SecurePolicy = builder.Environment.IsDevelopment()
+            ? CookieSecurePolicy.SameAsRequest
+            : CookieSecurePolicy.Always;
+        options.ExpireTimeSpan = guestSessionLifetime;
+        // Don't want to have inconsistencies between authentication ticket expiration
+        // and guest session expiration, we need both to be fixed at 24 hours
+        options.SlidingExpiration = false;
+        options.EventsType = typeof(GuestSessionCookieEvents);
+    });
+builder.Services.AddAuthorizationBuilder()
+    .SetFallbackPolicy(new AuthorizationPolicyBuilder()
+        .RequireAuthenticatedUser()
+        .Build());
 
 var connectionString = builder.Configuration.GetConnectionString("Porida")
     ?? throw new InvalidOperationException(
@@ -21,7 +58,6 @@ var connectionString = builder.Configuration.GetConnectionString("Porida")
 builder.Services.AddDbContext<PoridaDbContext>(options =>
     options.UseNpgsql(connectionString));
 
-// Register Alcapa
 builder.Services.AddHttpClient<AlpacaCalendarClient>(client =>
 {
     client.BaseAddress = new Uri("https://paper-api.alpaca.markets/");
@@ -112,68 +148,121 @@ if (importCommand is not null)
     return;
 }
 
-// Configure the HTTP request pipeline.
 if (app.Environment.IsDevelopment())
 {
-    app.MapOpenApi();
+    app.MapOpenApi().AllowAnonymous();
 }
 
+// I know that ASP.NET Core Minimal APIs can register these middleware components automatically
+app.UseAuthentication();
+app.UseAuthorization();
+
 // Health check endpoint
-app.MapGet("/api/health", () =>
-        TypedResults.Ok(new HealthDto("ok")))
-    .WithName("GetHealth");
+app.MapGet("/api/health", () => TypedResults.Ok(new HealthDto("ok")))
+    .WithName("GetHealth")
+    .AllowAnonymous();
+
+/////////////////////////////// GUEST SESSIONS ///////////////////////////////
+app.MapPost("/api/guest-sessions", async (
+    HttpContext httpContext,
+    PoridaDbContext db,
+    CancellationToken cancellationToken) =>
+    {
+        if (httpContext.User.Identity?.IsAuthenticated == true) return TypedResults.NoContent();
+
+        var guestSession = new GuestSession
+        {
+            ExpiresAt = DateTimeOffset.UtcNow.Add(guestSessionLifetime)
+        };
+
+        db.GuestSessions.Add(guestSession);
+        await db.SaveChangesAsync(cancellationToken);
+
+        var claims = new[]
+        {
+            new Claim(ClaimTypes.NameIdentifier, guestSession.Id.ToString())
+        };
+        
+        var identity = new ClaimsIdentity(claims, CookieAuthenticationDefaults.AuthenticationScheme);
+        var principal = new ClaimsPrincipal(identity);
+
+        var authProperties = new AuthenticationProperties
+        {
+            IsPersistent = true,
+            ExpiresUtc = guestSession.ExpiresAt,
+            AllowRefresh = false
+        };
+
+        await httpContext.SignInAsync(
+            CookieAuthenticationDefaults.AuthenticationScheme,
+            principal,
+            authProperties);
+
+        return TypedResults.NoContent();
+    })
+.WithName("InitializeGuestSession")
+.AllowAnonymous();
 
 /////////////////////////////// PORTFOLIOS ///////////////////////////////
-// “When a GET request arrives at /api/portfolios (this is the endpoint), run this handler.”
-app.MapGet("/api/portfolios", async (
-    PoridaDbContext db,
-    CancellationToken cancellationToken) =>
-{
-    var portfolios = await db.Portfolios
-        .OrderByDescending(p => p.UpdatedAt)
-        .Select(p => new PortfolioDto(
-            p.Id,
-            p.Name,
-            p.CreatedAt,
-            p.UpdatedAt))
-        .ToListAsync(cancellationToken);
+var portfolioRoutes = app.MapGroup("/api")
+    .RequireAuthorization()
+    .WithMetadata(new ProducesResponseTypeMetadata(StatusCodes.Status401Unauthorized));
 
-    return TypedResults.Ok(portfolios); // 201
-})
+portfolioRoutes.MapGet("/portfolios",
+    async (
+        ClaimsPrincipal user,
+        PoridaDbContext db,
+        CancellationToken cancellationToken) =>
+    {
+        var portfolios = await OwnedPortfolios(db, user)
+            .OrderByDescending(p => p.UpdatedAt)
+            .Select(p => new PortfolioDto(
+                p.Id,
+                p.Name,
+                p.CreatedAt,
+                p.UpdatedAt))
+            .ToListAsync(cancellationToken);
+
+        return TypedResults.Ok(portfolios);
+    })
 .WithName("GetPortfolios");
 
-app.MapPost("/api/portfolios", async (
-    CreatePortfolioRequest request,
-    PoridaDbContext db,
-    CancellationToken cancellationToken) =>
-{
-    var portfolio = new Portfolio
+portfolioRoutes.MapPost("/portfolios",
+    async (
+        ClaimsPrincipal user,
+        CreatePortfolioRequest request,
+        PoridaDbContext db,
+        CancellationToken cancellationToken) =>
     {
-        Name = request.Name.Trim()
-    };
+        var portfolio = new Portfolio
+        {
+            GuestSessionId = user.GetRequiredGuestSessionId(),
+            Name = request.Name.Trim()
+        };
 
-    db.Portfolios.Add(portfolio);
-    await db.SaveChangesAsync(cancellationToken);
+        db.Portfolios.Add(portfolio);
+        await db.SaveChangesAsync(cancellationToken);
 
-    var response = new PortfolioDto(
-        portfolio.Id,
-        portfolio.Name,
-        portfolio.CreatedAt,
-        portfolio.UpdatedAt);
+        var response = new PortfolioDto(
+            portfolio.Id,
+            portfolio.Name,
+            portfolio.CreatedAt,
+            portfolio.UpdatedAt);
 
-    return TypedResults.Created(
-        uri: (string?)null,
-        value: response);
-})
+        return TypedResults.Created(
+            uri: (string?)null,
+            value: response);
+    })
 .WithName("CreatePortfolio");
 
-app.MapGet("/api/portfolios/{id:guid}", 
+portfolioRoutes.MapGet("/portfolios/{id:guid}",
     async Task<Results<Ok<PortfolioDto>, NotFound>> (
+        ClaimsPrincipal user,
         Guid id,
         PoridaDbContext db,
         CancellationToken cancellationToken) =>
     {
-        var selectedPortfolio = await db.Portfolios
+        var selectedPortfolio = await OwnedPortfolios(db, user)
             .Where(p => p.Id == id)
             .Select(p => new PortfolioDto(
                 p.Id,
@@ -183,28 +272,28 @@ app.MapGet("/api/portfolios/{id:guid}",
             .SingleOrDefaultAsync(cancellationToken);
         if (selectedPortfolio is null)
         {
-            return TypedResults.NotFound(); // 404
+            return TypedResults.NotFound();
         }
-        return TypedResults.Ok(selectedPortfolio); // 201
+        return TypedResults.Ok(selectedPortfolio);
     })
 .WithName("GetPortfolio");
 
-app.MapPatch("/api/portfolios/{id:guid}",
+portfolioRoutes.MapPatch("/portfolios/{id:guid}",
     async Task<Results<Ok<PortfolioDto>, NotFound>> (
+        ClaimsPrincipal user,
         Guid id,
         PoridaDbContext db,
         CancellationToken cancellationToken,
         RenamePortfolioRequest request) =>
     {
-        // Look up portfolio
-        var portfolio = await db.Portfolios
+        var portfolio = await OwnedPortfolios(db, user)
             .SingleOrDefaultAsync(p => p.Id == id, cancellationToken);
         if (portfolio is null) return TypedResults.NotFound();
-        
+
         portfolio.Name = request.Name.Trim();
         portfolio.UpdatedAt = DateTimeOffset.UtcNow;
         await db.SaveChangesAsync(cancellationToken);
-        
+
         var response = new PortfolioDto(
             portfolio.Id,
             portfolio.Name,
@@ -215,31 +304,33 @@ app.MapPatch("/api/portfolios/{id:guid}",
     })
 .WithName("UpdatePortfolio");
 
-app.MapDelete("/api/portfolios/{id:guid}",
+portfolioRoutes.MapDelete("/portfolios/{id:guid}",
     async Task<Results<NoContent, NotFound>> (
+        ClaimsPrincipal user,
         Guid id,
         PoridaDbContext db,
         CancellationToken cancellationToken) =>
     {
-        var portfolio = await db.Portfolios
+        var portfolio = await OwnedPortfolios(db, user)
             .SingleOrDefaultAsync(p => p.Id == id, cancellationToken);
-        if (portfolio is null) return TypedResults.NotFound(); // 404
+        if (portfolio is null) return TypedResults.NotFound();
 
         db.Portfolios.Remove(portfolio);
         await db.SaveChangesAsync(cancellationToken);
 
-        return TypedResults.NoContent(); // 204
+        return TypedResults.NoContent();
     })
 .WithName("DeletePortfolio");
 
 /////////////////////////////// HOLDINGS ///////////////////////////////
-app.MapGet("/api/portfolios/{id:guid}/holdings", 
+portfolioRoutes.MapGet("/portfolios/{id:guid}/holdings",
     async Task<Results<Ok<List<HoldingDto>>, NotFound>> (
+        ClaimsPrincipal user,
         Guid id,
         PoridaDbContext db,
         CancellationToken cancellationToken) =>
     {
-        var portfolioExists = await db.Portfolios
+        var portfolioExists = await OwnedPortfolios(db, user)
             .AnyAsync(p => p.Id == id, cancellationToken);
         if (!portfolioExists) return TypedResults.NotFound();
 
@@ -267,22 +358,23 @@ app.MapGet("/api/portfolios/{id:guid}/holdings",
     })
 .WithName("GetHoldings");
 
-app.MapPost("/api/portfolios/{id:guid}/holdings", 
+portfolioRoutes.MapPost("/portfolios/{id:guid}/holdings",
     async Task<
-            Results<Created<HoldingDto>, 
+            Results<Created<HoldingDto>,
             BadRequest<string>,
             Conflict<string>,
             NotFound,
             ProblemHttpResult>> (
+        ClaimsPrincipal user,
         Guid id,
-        CreateHoldingRequest request, 
+        CreateHoldingRequest request,
         PoridaDbContext db,
         SecurityPriceHistoryService historyService,
         CancellationToken cancellationToken) =>
     {
         if (request.Shares <= 0) return TypedResults.BadRequest("Shares must be higher than 0.");
-        
-        var portfolioExists = await db.Portfolios
+
+        var portfolioExists = await OwnedPortfolios(db, user)
             .AnyAsync(p => p.Id == id, cancellationToken);
         if (!portfolioExists) return TypedResults.NotFound();
 
@@ -290,7 +382,7 @@ app.MapPost("/api/portfolios/{id:guid}/holdings",
         var security = await db.Securities
             .SingleOrDefaultAsync(s => s.Ticker == ticker, cancellationToken);
         if (security is null) return TypedResults.NotFound();
-        
+
         // There can only be one holding with the same security per portfolio
         var securityAlreadyExists = await db.Holdings
             .AnyAsync(h => h.SecurityId == security.Id && h.PortfolioId == id, cancellationToken);
@@ -307,14 +399,14 @@ app.MapPost("/api/portfolios/{id:guid}/holdings",
                 title: "Market data is temporarily unavailable.",
                 statusCode: StatusCodes.Status503ServiceUnavailable);
         }
-        
+
         var holding = new Holding
         {
             PortfolioId = id,
             SecurityId = security.Id,
             Shares = request.Shares
         };
-        
+
         db.Holdings.Add(holding);
         await db.SaveChangesAsync(cancellationToken);
 
@@ -333,12 +425,12 @@ app.MapPost("/api/portfolios/{id:guid}/holdings",
 .WithName("CreateHolding")
 .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
 
-
-app.MapPatch("/api/portfolios/{id:guid}/holdings/{holdingId:guid}",
+portfolioRoutes.MapPatch("/portfolios/{id:guid}/holdings/{holdingId:guid}",
     async Task<
-            Results<NoContent, 
+            Results<NoContent,
             BadRequest<string>,
             NotFound>> (
+        ClaimsPrincipal user,
         Guid id,
         Guid holdingId,
         PoridaDbContext db,
@@ -346,34 +438,28 @@ app.MapPatch("/api/portfolios/{id:guid}/holdings/{holdingId:guid}",
         UpdateHoldingSharesRequest request) =>
     {
         if (request.Shares <= 0) return TypedResults.BadRequest("Shares must be higher than 0.");
-        
-        // Look up holding
-        var holding = await db.Holdings
-            .SingleOrDefaultAsync(
-                h => h.Id == holdingId && h.PortfolioId == id,
-                cancellationToken
-            );
+
+        var holding = await OwnedHoldings(db, user, id)
+            .SingleOrDefaultAsync(h => h.Id == holdingId, cancellationToken);
         if (holding is null) return TypedResults.NotFound();
-        
+
         holding.Shares = request.Shares;
         await db.SaveChangesAsync(cancellationToken);
-        
-        return TypedResults.NoContent(); // 204
+
+        return TypedResults.NoContent();
     })
 .WithName("UpdateHoldingShares");
 
-app.MapDelete("/api/portfolios/{id:guid}/holdings/{holdingId:guid}",
+portfolioRoutes.MapDelete("/portfolios/{id:guid}/holdings/{holdingId:guid}",
     async Task<Results<NoContent, NotFound>> (
+        ClaimsPrincipal user,
         Guid id,
         Guid holdingId,
         PoridaDbContext db,
         CancellationToken cancellationToken) =>
     {
-        var holding = await db.Holdings
-            .SingleOrDefaultAsync(
-                h => h.Id == holdingId && h.PortfolioId == id,
-                cancellationToken
-            );
+        var holding = await OwnedHoldings(db, user, id)
+            .SingleOrDefaultAsync(h => h.Id == holdingId, cancellationToken);
         if (holding is null) return TypedResults.NotFound();
 
         db.Holdings.Remove(holding);
@@ -384,15 +470,16 @@ app.MapDelete("/api/portfolios/{id:guid}/holdings/{holdingId:guid}",
 .WithName("DeleteHolding");
 
 /////////////////////////////// SUMMARY ///////////////////////////////
-app.MapGet("api/portfolios/{id:guid}/summary",
+portfolioRoutes.MapGet("/portfolios/{id:guid}/summary",
     async Task<Results<Ok<PortfolioSummaryDto>, NotFound>> (
+        ClaimsPrincipal user,
         Guid id,
         PoridaDbContext db,
         CancellationToken cancellationToken) =>
     {
-        var portfolio = await db.Portfolios
-            .SingleOrDefaultAsync(p => p.Id == id, cancellationToken);
-        if (portfolio is null) return TypedResults.NotFound();
+        var portfolioExists = await OwnedPortfolios(db, user)
+            .AnyAsync(p => p.Id == id, cancellationToken);
+        if (!portfolioExists) return TypedResults.NotFound();
 
         var holdings = await db.Holdings
             .Where(h => h.PortfolioId == id)
@@ -400,7 +487,7 @@ app.MapGet("api/portfolios/{id:guid}/summary",
                 db.Securities,
                 h => h.SecurityId,
                 s => s.Id,
-                (h, s) => new 
+                (h, s) => new
                 {
                     h.Shares,
                     h.SecurityId,
@@ -415,13 +502,13 @@ app.MapGet("api/portfolios/{id:guid}/summary",
                 }
             )
             .ToListAsync(cancellationToken);
-        
+
         // Portfolio value
         var holdingsCount = holdings.Count;
-        var holdingsWithPrice = 
+        var holdingsWithPrice =
             holdings.Where(h => h.LatestClose is not null).ToList();
         var pricedHoldingsCount = holdingsWithPrice.Count;
-        var portfolioValue = 
+        var portfolioValue =
             pricedHoldingsCount == 0 ? null : holdingsWithPrice.Sum(h => h.Shares * h.LatestClose);
 
         // Get sector info
@@ -444,11 +531,11 @@ app.MapGet("api/portfolios/{id:guid}/summary",
                 .OrderByDescending(s => s.Weight)
                 .ToArray();
         }
-        
+
         // Largest pos
         // A missing price can change both the largest position and the portfolio total.
-        var largestHolding = 
-            pricedHoldingsCount < holdingsCount || holdingsCount == 0 ? null : 
+        var largestHolding =
+            pricedHoldingsCount < holdingsCount || holdingsCount == 0 ? null :
             holdings.MaxBy(h => h.LatestClose * h.Shares);
 
         LargestPositionDto? largestPosition = null;
@@ -462,12 +549,12 @@ app.MapGet("api/portfolios/{id:guid}/summary",
                 largestHoldingWeight
             );
         }
-        
+
         var cutoff = MarketDataAvailability.GetCutoffUtc();
-        
+
         // 30-day return
         ThirtyDayReturnDto? thirtyDayReturn = null;
-        
+
         var securityIds = holdings.Select(h => h.SecurityId).Distinct().ToArray();
         var securities = await db.DailyPrices
             .Where(dp => securityIds.Contains(dp.SecurityId))
@@ -499,7 +586,7 @@ app.MapGet("api/portfolios/{id:guid}/summary",
                         (holding, price) => holding.Shares * price.AdjustedClose
                     )
                     .Sum();
-                
+
                 var endValue = holdings
                     .Join(
                         endDay,
@@ -519,7 +606,7 @@ app.MapGet("api/portfolios/{id:guid}/summary",
                 }
             }
         }
-        
+
         // Annualized Volatility
         const int requiredSessions = 31;
         double? annualizedVolatility = null;
@@ -531,7 +618,7 @@ app.MapGet("api/portfolios/{id:guid}/summary",
             .Take(requiredSessions)
             .Select(s => s.SessionDate)
             .ToArrayAsync(cancellationToken);
-        
+
         Array.Reverse(expectedDates);
 
         var completeDates = completePriceDays
@@ -540,7 +627,7 @@ app.MapGet("api/portfolios/{id:guid}/summary",
 
         // Did the calendar give full 31 sessions && Can we value the portfolio on every one of those sessions
         var hasCompleteWindow = expectedDates.Length == requiredSessions && expectedDates.All(completeDates.Contains);
-        
+
         if (hasCompleteWindow)
         {
             var pricesByDate = completePriceDays.ToDictionary(day => day.Key);
@@ -564,7 +651,7 @@ app.MapGet("api/portfolios/{id:guid}/summary",
                     valueHistory.Skip(1),
                     (prev, curr) => (curr.Value - prev.Value) / prev.Value
                 ).ToArray();
-            
+
             var averageReturn =  dailyReturns.Average();
 
             var sumOfSquaredDifferences = dailyReturns.Sum(dailyReturn =>
@@ -572,11 +659,11 @@ app.MapGet("api/portfolios/{id:guid}/summary",
                 var difference = dailyReturn - averageReturn;
                 return difference * difference;
             });
-            
+
             var dailyReturnsStd = Math.Sqrt((double)(sumOfSquaredDifferences / (dailyReturns.Length - 1)));
             annualizedVolatility = dailyReturnsStd * Math.Sqrt(252);
         }
-        
+
         var response = new PortfolioSummaryDto(
             portfolioValue,
             pricedHoldingsCount,
@@ -587,10 +674,24 @@ app.MapGet("api/portfolios/{id:guid}/summary",
             valueHistory,
             sectorAllocation
         );
-        
+
         return TypedResults.Ok(response);
     })
 .WithName("GetPortfolioSummary");
 
 app.MapSecurityEndpoints();
 app.Run();
+return;
+
+static IQueryable<Portfolio> OwnedPortfolios(PoridaDbContext db, ClaimsPrincipal user)
+{
+    var guestSessionId = user.GetRequiredGuestSessionId();
+    return db.Portfolios.Where(p => p.GuestSessionId == guestSessionId);
+}
+
+static IQueryable<Holding> OwnedHoldings(PoridaDbContext db, ClaimsPrincipal user, Guid portfolioId)
+{
+    var portfolios = OwnedPortfolios(db, user);
+    return db.Holdings.Where(h => h.PortfolioId == portfolioId &&
+        portfolios.Any(p => p.Id == h.PortfolioId));
+}
